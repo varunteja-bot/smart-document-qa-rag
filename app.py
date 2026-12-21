@@ -64,7 +64,7 @@ _warm_embedding_model()
 allowed_types = [ext.lstrip(".") for ext in config.SUPPORTED_EXTENSIONS]
 
 uploaded_files = st.file_uploader(
-    "📤 Upload PDF documents",
+    "📤 Upload documents",
     type=allowed_types,
     accept_multiple_files=True,
     help=f"Supported formats: {', '.join(allowed_types).upper()} (max {config.MAX_UPLOAD_MB} MB each).",
@@ -113,7 +113,8 @@ if stored_documents:
     for doc in stored_documents:
         col1, col2 = st.columns([4, 1])
         with col1:
-            st.write(f"📄 **{doc.document_id}** — {doc.chunk_count} chunks")
+            fmt = (doc.file_type or "pdf").upper()
+            st.write(f"📄 **{doc.document_id}** `[{fmt}]` — {doc.chunk_count} chunks")
         with col2:
             if st.button("🗑️ Delete", key=f"delete_{doc.document_id}"):
                 try:
@@ -204,12 +205,32 @@ if st.button("Ask"):
                 for i, item in enumerate(final_results, start=1):
                     meta = item.metadata
                     doc_label = meta.get("document_id", "Unknown")
+                    file_type = str(meta.get("file_type", "pdf")).upper()
                     page_label = meta.get("page", "?")
-                    with st.expander(f"Source {i} — {doc_label} (Page {page_label})"):
+                    if "slide" in meta:
+                        location_label = f"Slide {meta['slide']}"
+                    elif "sheet" in meta:
+                        location_label = f"Sheet: {meta['sheet']}"
+                    elif file_type == "CSV" and "row_start" in meta:
+                        location_label = f"Rows {meta['row_start']}-{meta.get('row_end', '?')}"
+                    elif file_type == "DOCX":
+                        location_label = meta.get("section", "Document")
+                    else:
+                        location_label = f"Page {page_label}"
+
+                    with st.expander(f"Source {i} — {doc_label} [{file_type}] ({location_label})"):
                         st.write(f"**Document:** {doc_label}")
+                        st.write(f"**Format:** {file_type}")
                         st.write(f"**File:** {meta.get('source', 'N/A')}")
                         st.write(f"**Section:** {meta.get('section', 'N/A')}")
-                        st.write(f"**Page:** {page_label}")
+                        if "sheet" in meta:
+                            st.write(f"**Sheet:** {meta['sheet']}")
+                        if "slide" in meta:
+                            st.write(f"**Slide:** {meta['slide']}")
+                        if "row_start" in meta:
+                            st.write(f"**Rows:** {meta['row_start']}-{meta.get('row_end', '?')}")
+                        if file_type == "PDF":
+                            st.write(f"**Page:** {page_label}")
                         st.write(f"**Chunk ID:** `{item.chunk_id}`")
                         if item.distance is not None:
                             st.write(f"**ChromaDB Distance:** {item.distance:.4f}")

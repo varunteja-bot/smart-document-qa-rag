@@ -69,8 +69,9 @@ MAX_UPLOAD_BYTES: int = MAX_UPLOAD_MB * 1024 * 1024
 MAX_CHAT_HISTORY_TURNS: int = _get_int("MAX_CHAT_HISTORY_TURNS", 6)
 MAX_CONTEXT_CHARS: int = _get_int("MAX_CONTEXT_CHARS", 8000)
 
-# Supported document extensions (expanded in Phase 3)
-SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pdf",)
+# Supported document extensions
+SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pdf", ".docx", ".txt", ".csv", ".xlsx", ".pptx")
+TABULAR_ROWS_PER_CHUNK: int = _get_int("TABULAR_ROWS_PER_CHUNK", 15)
 
 
 def get_gemini_api_key() -> str | None:

@@ -2,6 +2,27 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.3.0] - 2026-12-21 — Phase 3: Multi-Format Document Support
+### Added
+- Installed `python-docx==1.2.0`, `openpyxl==3.1.5`, and `python-pptx==1.0.2` (pinned in `requirements.txt`).
+- Expanded `backend/ingestion/extractors.py` to support **PDF, DOCX, TXT, CSV, XLSX, and PPTX** using the shared `ExtractedUnit` structure:
+  - **PDF:** page-by-page extraction via `pypdf`.
+  - **DOCX:** headings, paragraphs, and tables preserved in reading order (`section` = active heading).
+  - **TXT:** UTF-8/CP1252/Latin-1 encoding-safe extraction.
+  - **CSV:** header-repeating row groups (`row_start`, `row_end`).
+  - **XLSX:** multi-sheet extraction with header-repeating row groups (`sheet`, `row_start`, `row_end`).
+  - **PPTX:** slide titles, text boxes, tables, and speaker notes (`slide`).
+- Upgraded `backend/ingestion/chunking.py` to respect structured unit boundaries (DOCX/PPTX/XLSX/CSV), repeat tabular headers across split chunks, and sanitize metadata values to ChromaDB-supported scalar types.
+
+### Changed
+- Updated `backend/config.py` `SUPPORTED_EXTENSIONS` to include all 6 formats plus `TABULAR_ROWS_PER_CHUNK=15`.
+- Updated `app.py` uploader, document format badges (`[PDF]`, `[DOCX]`, etc.), and format-aware source citations (`Slide N`, `Sheet: Name`, `Rows X-Y`, `Page N`).
+
+### Verified
+- Ingested all 6 formats (`sample.pdf`, `.docx`, `.txt`, `.csv`, `.xlsx`, `.pptx`) into an isolated temporary ChromaDB (`pdf=7, docx=2, txt=1, csv=2, xlsx=2, pptx=2`).
+- Verified format metadata, empty-file handling, corrupted DOCX error, SHA-256 duplicate prevention across renamed files, retrieval document isolation, and targeted deletion.
+- Confirmed live `chroma_db/` remained untouched at 82 chunks.
+
 ## [0.2.0] - 2026-12-21 — Phase 2: Architecture Stabilization
 ### Added
 - Created modular `backend/` package:

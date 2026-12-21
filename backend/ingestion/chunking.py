@@ -1,16 +1,17 @@
-"""Section-aware and sentence-overlapping chunking with accurate page tracking.
+"""Section-aware and sentence-overlapping chunking for all supported formats.
 
-Fixes bugs found during Phase 1 audit:
-- Tracks exact character offsets so multi-page sections cite the chunk's real page.
-- Prevents oversized sentences (> chunk_size) from being duplicated as overlap.
-- Splits numbered sections only at line starts to avoid false splits mid-sentence.
-- Produces a single consistent metadata schema across all ingestion entry points.
+- PDFs (and unstructured multi-page text) use character-offset tracking so
+  sections spanning multiple pages attribute each chunk to its real page.
+- Structured formats (DOCX headings, PPTX slides, XLSX sheets, CSV row groups)
+  are chunked within their own unit boundaries so `sheet`, `slide`, `row_start`,
+  `row_end`, and heading metadata are always preserved accurately.
+- Fixes oversized-sentence duplication and stray heading-number chunks (`1.`).
 """
 
 from __future__ import annotations
 
 import re
-from typing import Sequence
+from typing import Any, Sequence
 
 from backend import config
 from backend.models import DocumentChunk, ExtractedUnit
@@ -61,6 +62,19 @@ def _split_long_sentence(sentence: str, max_chars: int) -> list[str]:
     return parts
 
 
+def _sanitize_metadata(metadata: dict[str, Any]) -> dict[str, str | int | float | bool]:
+    """Ensure every metadata value matches ChromaDB's allowed scalar types."""
+    cleaned: dict[str, str | int | float | bool] = {}
+    for key, value in metadata.items():
+        if value is None:
+            continue
+        if isinstance(value, (str, int, float, bool)):
+            cleaned[key] = value
+        else:
+            cleaned[key] = str(value)
+    return cleaned
+
+
 def _build_full_text_and_page_spans(
     units: Sequence[ExtractedUnit],
 ) -> tuple[str, list[tuple[int, int, int]]]:
@@ -98,7 +112,6 @@ def _split_into_sections_with_offsets(full_text: str) -> list[tuple[int, str]]:
     if not boundaries:
         return [(0, full_text)]
 
-    # Include any preamble before the first heading.
     if boundaries[0] > 0:
         boundaries.insert(0, 0)
 
@@ -118,6 +131,110 @@ def _clean_section_title(section_text: str, fallback: str = "") -> str:
     first_line = section_text.split("\n", 1)[0].strip()
     title = first_line or fallback or "General"
     return title[:200]
+
+
+def _chunk_text_block(
+    text: str,
+    max_chars: int,
+    overlap_n: int,
+) -> list[tuple[int, str]]:
+    """Split a single text block into `(local_offset, chunk_text)` pairs."""
+    stripped = text.strip()
+    if not stripped:
+        return []
+    if len(stripped) <= max_chars:
+        return [(0, stripped)]
+
+    raw_sentences = _split_sentences(stripped)
+    sentences: list[str] = []
+    for s in raw_sentences:
+        if len(s) > max_chars:
+            sentences.extend(_split_long_sentence(s, max_chars))
+        else:
+            sentences.append(s)
+
+    results: list[tuple[int, str]] = []
+    current_sentences: list[tuple[int, str]] = []
+    current_len = 0
+    search_cursor = 0
+
+    for sentence in sentences:
+        local_pos = stripped.find(sentence, search_cursor)
+        if local_pos == -1:
+            local_pos = search_cursor
+        else:
+            search_cursor = local_pos + len(sentence)
+
+        projected = current_len + len(sentence) + (1 if current_sentences else 0)
+        if projected <= max_chars or not current_sentences:
+            current_sentences.append((local_pos, sentence))
+            current_len = projected
+        else:
+            results.append(
+                (current_sentences[0][0], " ".join(s for _, s in current_sentences))
+            )
+
+            overlap: list[tuple[int, str]] = []
+            if overlap_n > 0:
+                candidate = current_sentences[-overlap_n:]
+                overlap_len = sum(len(s) for _, s in candidate) + max(
+                    0, len(candidate) - 1
+                )
+                if overlap_len < max_chars // 2:
+                    overlap = candidate
+
+            current_sentences = overlap + [(local_pos, sentence)]
+            current_len = sum(len(s) for _, s in current_sentences) + max(
+                0, len(current_sentences) - 1
+            )
+
+    if current_sentences:
+        results.append(
+            (current_sentences[0][0], " ".join(s for _, s in current_sentences))
+        )
+
+    return results
+
+
+def _chunk_tabular_unit(
+    text: str,
+    max_chars: int,
+) -> list[str]:
+    """Chunk tabular row-group text on newline boundaries while repeating headers."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(text) <= max_chars or len(lines) <= 2:
+        return [text.strip()] if text.strip() else []
+
+    # Preserve "Sheet: ..." / "Columns: ..." header lines at the top of each split chunk.
+    header_lines: list[str] = []
+    body_lines: list[str] = []
+    for line in lines:
+        if not body_lines and (line.startswith("Sheet:") or line.startswith("Columns:")):
+            header_lines.append(line)
+        else:
+            body_lines.append(line)
+
+    header_block = "\n".join(header_lines)
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = len(header_block)
+
+    for line in body_lines:
+        projected = current_len + len(line) + 1
+        if projected <= max_chars or not current:
+            current.append(line)
+            current_len = projected
+        else:
+            block = f"{header_block}\n" + "\n".join(current) if header_block else "\n".join(current)
+            chunks.append(block.strip())
+            current = [line]
+            current_len = len(header_block) + len(line) + 1
+
+    if current:
+        block = f"{header_block}\n" + "\n".join(current) if header_block else "\n".join(current)
+        chunks.append(block.strip())
+
+    return chunks
 
 
 def chunk_units(
@@ -140,94 +257,76 @@ def chunk_units(
     )
     file_type = units[0].file_type
 
-    full_text, page_spans = _build_full_text_and_page_spans(units)
-    sections = _split_into_sections_with_offsets(full_text)
-
     chunks: list[DocumentChunk] = []
     chunk_index = 0
 
-    def _append_chunk(text: str, section_title: str, char_offset: int) -> None:
+    def _append_chunk(
+        text: str,
+        section_title: str,
+        page_num: int,
+        unit_file_type: str,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         nonlocal chunk_index
         cleaned = text.strip()
         if not cleaned:
             return
         chunk_id = f"{document_id}_{chunk_index}"
-        page_num = _page_for_offset(char_offset, page_spans)
-        metadata = {
+        metadata: dict[str, Any] = {
             "document_id": document_id,
             "source": source,
-            "section": section_title,
+            "section": section_title[:200] if section_title else "General",
             "page": int(page_num),
             "chunk_id": chunk_id,
             "chunk_index": chunk_index,
-            "file_type": file_type,
+            "file_type": unit_file_type,
         }
         if content_hash:
             metadata["content_hash"] = content_hash
-        chunks.append(DocumentChunk(chunk_id=chunk_id, text=cleaned, metadata=metadata))
+        if extra:
+            metadata.update(extra)
+        chunks.append(
+            DocumentChunk(
+                chunk_id=chunk_id,
+                text=cleaned,
+                metadata=_sanitize_metadata(metadata),
+            )
+        )
         chunk_index += 1
 
+    # Structured units (DOCX, PPTX, XLSX, CSV) stay strictly inside unit boundaries.
+    if file_type in {"docx", "pptx", "xlsx", "csv"}:
+        for unit in units:
+            if not unit.text or not unit.text.strip():
+                continue
+            if unit.file_type in {"csv", "xlsx"}:
+                parts = _chunk_tabular_unit(unit.text, max_chars)
+                for part in parts:
+                    _append_chunk(
+                        part,
+                        unit.section or "Table",
+                        unit.page,
+                        unit.file_type,
+                        unit.extra_metadata,
+                    )
+            else:
+                for _, part in _chunk_text_block(unit.text, max_chars, overlap_n):
+                    _append_chunk(
+                        part,
+                        unit.section or _clean_section_title(part),
+                        unit.page,
+                        unit.file_type,
+                        unit.extra_metadata,
+                    )
+        return chunks
+
+    # PDF and TXT use offset-tracked section-aware splitting across pages.
+    full_text, page_spans = _build_full_text_and_page_spans(units)
+    sections = _split_into_sections_with_offsets(full_text)
     for section_offset, section_text in sections:
         section_title = _clean_section_title(section_text)
-
-        if len(section_text) <= max_chars:
-            _append_chunk(section_text, section_title, section_offset)
-            continue
-
-        # Split into sentences and safely break any single oversized sentence.
-        raw_sentences = _split_sentences(section_text)
-        sentences: list[str] = []
-        for s in raw_sentences:
-            if len(s) > max_chars:
-                sentences.extend(_split_long_sentence(s, max_chars))
-            else:
-                sentences.append(s)
-
-        current_sentences: list[tuple[int, str]] = []  # (offset, text)
-        current_len = 0
-        search_cursor = 0
-
-        for sentence in sentences:
-            # Find sentence offset inside section_text for accurate page lookup.
-            local_pos = section_text.find(sentence, search_cursor)
-            if local_pos == -1:
-                local_pos = search_cursor
-            else:
-                search_cursor = local_pos + len(sentence)
-            abs_offset = section_offset + local_pos
-
-            projected = current_len + len(sentence) + (1 if current_sentences else 0)
-            if projected <= max_chars or not current_sentences:
-                current_sentences.append((abs_offset, sentence))
-                current_len = projected
-            else:
-                first_offset = current_sentences[0][0]
-                _append_chunk(
-                    " ".join(s for _, s in current_sentences),
-                    section_title,
-                    first_offset,
-                )
-
-                # Carry overlap only when it stays well below chunk_size.
-                overlap: list[tuple[int, str]] = []
-                if overlap_n > 0:
-                    candidate = current_sentences[-overlap_n:]
-                    overlap_len = sum(len(s) for _, s in candidate) + max(
-                        0, len(candidate) - 1
-                    )
-                    if overlap_len < max_chars // 2:
-                        overlap = candidate
-
-                current_sentences = overlap + [(abs_offset, sentence)]
-                current_len = sum(len(s) for _, s in current_sentences) + max(
-                    0, len(current_sentences) - 1
-                )
-
-        if current_sentences:
-            _append_chunk(
-                " ".join(s for _, s in current_sentences),
-                section_title,
-                current_sentences[0][0],
-            )
+        for local_offset, part in _chunk_text_block(section_text, max_chars, overlap_n):
+            page_num = _page_for_offset(section_offset + local_offset, page_spans)
+            _append_chunk(part, section_title, page_num, file_type)
 
     return chunks

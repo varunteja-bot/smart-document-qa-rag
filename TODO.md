@@ -17,9 +17,9 @@
 - [x] Verify Phase 2 tests and commit Git checkpoint
 
 ## Phase 3 — Multi-Format Document Support
-- [ ] Add `python-docx`, `openpyxl`, `python-pptx`
-- [ ] Implement extractors for PDF, DOCX, TXT, CSV, XLSX, PPTX with structure metadata
-- [ ] Support content-hash duplicate detection & multi-format upload/delete in UI
+- [x] Add `python-docx`, `openpyxl`, `python-pptx`
+- [x] Implement extractors for PDF, DOCX, TXT, CSV, XLSX, PPTX with structure metadata
+- [x] Support content-hash duplicate detection & multi-format upload/delete in UI
 
 ## Phase 4 — Advanced RAG Retrieval
 - [ ] Improved BM25 keyword search with document filtering

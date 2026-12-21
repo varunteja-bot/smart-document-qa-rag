@@ -12,11 +12,12 @@ tenacity==9.1.4
 pandas==3.0.5
 requests==2.34.2
 
+# Multi-format document ingestion (Phase 3)
+python-docx==1.2.0
+openpyxl==3.1.5
+python-pptx==1.0.2
+
 # --- Future phases (uncomment when installing) ---
-# Phase 3 - Multi-format ingestion:
-# python-docx
-# openpyxl
-# python-pptx
 # Phase 7 - FastAPI backend:
 # fastapi
 # uvicorn==0.53.0
