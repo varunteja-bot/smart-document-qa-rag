@@ -27,6 +27,5 @@ httpx==0.28.1
 bcrypt==5.0.0
 itsdangerous==2.2.0
 
-# --- Future phases (uncomment when installing) ---
-# Phase 9 - Automated testing:
-# pytest
+# Automated Testing (Phase 9)
+pytest==9.2.0

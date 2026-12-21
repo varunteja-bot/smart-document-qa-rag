@@ -50,8 +50,8 @@
 - [x] Structured logging, request tracing, rate/size limits, caching, pagination
 
 ## Phase 9 — Testing & Deployment
-- [ ] Add `pytest` suite (unit, integration, API, security, edge cases)
-- [ ] Dockerfile, production config, deployment documentation
+- [x] Add `pytest` suite (unit, integration, API, security, edge cases)
+- [x] Dockerfile, production config, deployment documentation (README deployment section in Phase 10)
 
 ## Phase 10 — Placement-Ready Package
 - [ ] Professional `README.md` with architecture diagram and real evaluation results

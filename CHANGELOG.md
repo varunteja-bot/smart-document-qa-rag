@@ -2,6 +2,23 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.9.0] - 2026-12-21 — Phase 9: Testing & Deployment
+### Added
+- Installed and pinned `pytest==9.2.0` in `requirements.txt` and added `pyproject.toml`.
+- Created isolated automated test suite under `tests/`:
+  - `tests/conftest.py` — per-test isolated temporary `DATA_DIR`, ChromaDB collection, `UserStore`, and `QUERY_CACHE` reset.
+  - `tests/test_ingestion.py` — path-traversal filename sanitization, PDF + DOCX/TXT/CSV/XLSX/PPTX ingestion & metadata preservation, empty/corrupted files, SHA-256 duplicate prevention, and targeted deletion.
+  - `tests/test_retrieval_and_generation.py` — technical-term tokenizer, RRF math, document-filtered retrieval, duplicate-text reranker metadata preservation, unanswerable threshold rejection, prompt-injection delimiter escaping, grounded refusal, and LLM error handling.
+  - `tests/test_api_and_security.py` — unauthenticated `401` guards, upload `415`/`400` validation, pagination, cross-user `403` isolation, `503` LLM failure handling, and full E2E API lifecycle.
+- Added production containerization files: `Dockerfile`, `docker-compose.yml` (FastAPI `api` + Streamlit `ui` sharing persistent `/app/storage` volume), and `.dockerignore`.
+
+### Fixed
+- Fixed a real edge-case bug in `backend/retrieval/keyword_search.py` caught by `pytest`: on tiny filtered documents (1–2 chunks), `BM25Okapi` IDF became negative when query terms appeared in >=50% of chunks, causing exact keyword matches to be dropped; retained overlapping matches with a positive tie-breaker while still excluding zero-overlap chunks.
+
+### Verified
+- Executed `pytest -v`: **11 passed in 9.90s** (`PYTEST_EXIT=0`).
+- Confirmed live `chroma_db/` remained untouched at 82 chunks.
+
 ## [0.8.0] - 2026-12-21 — Phase 8: Enterprise Features
 ### Added
 - `backend/security/auth.py` — SQLite `UserStore` with `bcrypt` password hashing, username/email/password validation, and `itsdangerous` HMAC-SHA256 timed bearer tokens.

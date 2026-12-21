@@ -87,18 +87,25 @@ def bm25_search(
     corpus_tokens = [tokenize_text(doc) for doc in documents]
     bm25 = BM25Okapi(corpus_tokens)
     scores = bm25.get_scores(query_tokens)
+    query_token_set = set(query_tokens)
 
-    ranked_indices = sorted(
-        range(len(scores)),
-        key=lambda i: (float(scores[i]), -i),
-        reverse=True,
-    )
+    # Pair each chunk with an effective score. On tiny filtered corpora (e.g. a
+    # 1- or 2-chunk document), BM25Okapi's IDF becomes negative when a query term
+    # appears in >=50% of chunks; keep overlapping chunks with a small positive
+    # tie-breaker so exact keyword matches are never dropped.
+    scored_indices: list[tuple[float, int]] = []
+    for idx, doc_tokens in enumerate(corpus_tokens):
+        overlap = len(query_token_set.intersection(doc_tokens))
+        raw_score = float(scores[idx])
+        if overlap == 0 and not include_zero_scores:
+            continue
+        effective_score = raw_score if raw_score > 0.0 else (overlap / len(query_token_set)) * 1e-4
+        scored_indices.append((effective_score, idx))
+
+    scored_indices.sort(key=lambda pair: (pair[0], -pair[1]), reverse=True)
 
     results: list[RetrievedChunk] = []
-    for idx in ranked_indices:
-        score = float(scores[idx])
-        if not include_zero_scores and score <= 0.0:
-            break
+    for score, idx in scored_indices[:k]:
         chunk_id = ids[idx]
         meta = metadatas[idx]
         meta.setdefault("chunk_id", chunk_id)
@@ -110,7 +117,5 @@ def bm25_search(
                 bm25_score=score,
             )
         )
-        if len(results) >= k:
-            break
 
     return results
