@@ -90,6 +90,9 @@ MIN_RERANK_SCORE: float | None = _get_optional_float("MIN_RERANK_SCORE", None)
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pdf", ".docx", ".txt", ".csv", ".xlsx", ".pptx")
 TABULAR_ROWS_PER_CHUNK: int = _get_int("TABULAR_ROWS_PER_CHUNK", 15)
 
+# Optional FastAPI backend URL (e.g., http://127.0.0.1:8000)
+API_BASE_URL: str = os.getenv("API_BASE_URL", "").strip().rstrip("/")
+
 
 def get_gemini_api_key() -> str | None:
     """Return GEMINI_API_KEY (or GOOGLE_API_KEY fallback) without logging it."""

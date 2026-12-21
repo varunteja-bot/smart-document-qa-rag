@@ -1,27 +1,28 @@
 """Streamlit frontend for the Smart Document Q&A RAG System.
 
-Uses the modular `backend` package as the single source of truth for ingestion,
-ChromaDB storage, retrieval, reranking, query rewriting, and answer generation.
+Supports two execution modes:
+1. Direct Backend Mode (default): runs `backend.services.rag_service` in-process.
+2. FastAPI Mode: connects over HTTP to a running FastAPI server (`uvicorn backend.api.main:app`).
 """
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 import streamlit as st
 
 from backend import config
-from backend.database.chroma_client import delete_document, list_documents
+from backend.api_client import APIClientError, RAGApiClient
 from backend.database.embeddings import get_embedding_model
-from backend.generation.context import (
-    build_context,
-    filter_by_relevance,
-    format_source_location,
-)
-from backend.generation.llm import LLMServiceError, generate_answer_result
-from backend.generation.prompts import REFUSAL_MESSAGE
-from backend.generation.query_rewriting import rewrite_query
-from backend.ingestion.processor import save_and_ingest_upload
-from backend.retrieval.pipeline import RETRIEVAL_MODES, retrieve_documents
+from backend.generation.llm import LLMServiceError
+from backend.retrieval.pipeline import RETRIEVAL_MODES
 from backend.retrieval.reranking import get_reranker_model
+from backend.services.rag_service import (
+    answer_question,
+    list_stored_documents,
+    remove_document,
+    upload_document_bytes,
+)
 
 
 # ==================================================
@@ -39,7 +40,7 @@ st.write("Upload documents and ask grounded questions with source citations.")
 
 
 # ==================================================
-# 2. SESSION STATE & MODEL CACHING
+# 2. SESSION STATE & SIDEBAR CONTROLS
 # ==================================================
 
 if "chat_history" not in st.session_state:
@@ -59,15 +60,24 @@ def _warm_reranker_model():
     return get_reranker_model()
 
 
-# Ensure embedding model is cached once per Streamlit server process.
-_warm_embedding_model()
-
-
-# ==================================================
-# 2B. RETRIEVAL SETTINGS SIDEBAR
-# ==================================================
-
 with st.sidebar:
+    st.header("🔌 Backend Connection")
+    use_api = st.checkbox(
+        "Connect via FastAPI server",
+        value=bool(config.API_BASE_URL),
+        help="Start FastAPI with: uvicorn backend.api.main:app --reload",
+    )
+    api_url = ""
+    api_client: RAGApiClient | None = None
+    if use_api:
+        api_url = st.text_input(
+            "FastAPI URL",
+            value=config.API_BASE_URL or "http://127.0.0.1:8000",
+        ).strip()
+        api_client = RAGApiClient(api_url)
+    else:
+        _warm_embedding_model()
+
     st.header("⚙️ Retrieval Settings")
     ui_modes = [
         "hybrid_rrf",
@@ -130,7 +140,6 @@ uploaded_files = st.file_uploader(
     help=f"Supported formats: {', '.join(allowed_types).upper()} (max {config.MAX_UPLOAD_MB} MB each).",
 )
 
-# Clear deletion markers once a file is removed from the uploader widget.
 current_upload_names = {f.name for f in uploaded_files} if uploaded_files else set()
 st.session_state.deleted_documents = {
     name for name in st.session_state.deleted_documents if name in current_upload_names
@@ -139,26 +148,31 @@ st.session_state.deleted_documents = {
 if uploaded_files:
     for uploaded_file in uploaded_files:
         document_name = uploaded_file.name
-
-        # Prevent immediately re-ingesting a file the user just deleted.
         if document_name in st.session_state.deleted_documents:
             continue
 
         try:
             with st.spinner(f"Processing {document_name}..."):
-                result = save_and_ingest_upload(
-                    filename=document_name,
-                    data_bytes=uploaded_file.getvalue(),
-                )
+                if api_client is not None:
+                    res_dict = api_client.upload_document(
+                        filename=document_name,
+                        data_bytes=uploaded_file.getvalue(),
+                    )
+                else:
+                    res_dict = asdict(
+                        upload_document_bytes(
+                            filename=document_name,
+                            data_bytes=uploaded_file.getvalue(),
+                        )
+                    )
         except Exception as exc:
             st.error(f"Failed to process `{document_name}`: {exc}")
             continue
 
-        if result.status in {"ingested", "replaced"}:
-            st.success(f"✅ {result.message}")
-        elif result.status == "empty":
-            st.warning(f"⚠️ {result.message}")
-        # "skipped_duplicate" is expected on Streamlit reruns while the file stays selected.
+        if res_dict.get("status") in {"ingested", "replaced"}:
+            st.success(f"✅ {res_dict.get('message')}")
+        elif res_dict.get("status") == "empty":
+            st.warning(f"⚠️ {res_dict.get('message')}")
 
 
 # ==================================================
@@ -167,23 +181,37 @@ if uploaded_files:
 
 st.header("📚 Uploaded Documents")
 
-stored_documents = list_documents()
+try:
+    if api_client is not None:
+        stored_documents = api_client.list_documents()
+    else:
+        stored_documents = [asdict(doc) for doc in list_stored_documents()]
+except Exception as exc:
+    st.error(f"Could not fetch documents: {exc}")
+    stored_documents = []
 
 if stored_documents:
     for doc in stored_documents:
+        doc_id = doc["document_id"]
+        fmt = str(doc.get("file_type") or "pdf").upper()
+        chunk_count = doc["chunk_count"]
+
         col1, col2 = st.columns([4, 1])
         with col1:
-            fmt = (doc.file_type or "pdf").upper()
-            st.write(f"📄 **{doc.document_id}** `[{fmt}]` — {doc.chunk_count} chunks")
+            st.write(f"📄 **{doc_id}** `[{fmt}]` — {chunk_count} chunks")
         with col2:
-            if st.button("🗑️ Delete", key=f"delete_{doc.document_id}"):
+            if st.button("🗑️ Delete", key=f"delete_{doc_id}"):
                 try:
-                    removed = delete_document(doc.document_id, delete_file=True)
-                    st.session_state.deleted_documents.add(doc.document_id)
-                    st.success(f"Deleted {doc.document_id} ({removed} chunks).")
+                    if api_client is not None:
+                        del_res = api_client.delete_document(doc_id)
+                        removed = del_res.get("deleted_chunks", 0)
+                    else:
+                        removed = remove_document(doc_id, delete_file=True)
+                    st.session_state.deleted_documents.add(doc_id)
+                    st.success(f"Deleted {doc_id} ({removed} chunks).")
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Could not delete `{doc.document_id}`: {exc}")
+                    st.error(f"Could not delete `{doc_id}`: {exc}")
 else:
     st.info("No documents uploaded yet.")
 
@@ -192,7 +220,7 @@ else:
 # 5. DOCUMENT SELECTION & QUESTION INPUT
 # ==================================================
 
-available_doc_ids = [doc.document_id for doc in stored_documents]
+available_doc_ids = [doc["document_id"] for doc in stored_documents]
 
 selected_documents: list[str] = []
 if available_doc_ids:
@@ -218,103 +246,105 @@ if st.button("Ask"):
     elif not query.strip():
         st.warning("Please enter a question.")
     else:
-        # Skip LLM rewriting automatically when chat history is empty.
-        rewritten_query = rewrite_query(query, st.session_state.chat_history)
-
-        if use_reranker:
-            _warm_reranker_model()
-
-        retrieval_output = retrieve_documents(
-            query=rewritten_query,
-            mode=selected_mode,
-            top_k=config.DEFAULT_TOP_K,
-            final_k=final_k,
-            use_reranker=use_reranker,
-            distance_threshold=distance_threshold,
-            document_ids=selected_documents,
-        )
-        filtered_results = filter_by_relevance(
-            retrieval_output.chunks,
-            min_rerank_score=min_rerank_score,
-        )
-        context, included_results = build_context(
-            filtered_results,
-            max_chars=config.MAX_CONTEXT_CHARS,
-            include_source_tags=True,
-        )
-
-        if not included_results or not context:
-            st.warning(REFUSAL_MESSAGE)
-        else:
-            try:
-                with st.spinner("Thinking..."):
-                    llm_response = generate_answer_result(
+        response_data: dict | None = None
+        try:
+            with st.spinner("Thinking..."):
+                if api_client is not None:
+                    response_data = api_client.query(
                         question=query,
-                        context=context,
+                        document_ids=selected_documents,
+                        mode=selected_mode,
+                        top_k=config.DEFAULT_TOP_K,
+                        final_k=final_k,
+                        use_reranker=use_reranker,
+                        distance_threshold=distance_threshold,
+                        min_rerank_score=min_rerank_score,
                         chat_history=st.session_state.chat_history,
                     )
-            except (LLMServiceError, ConnectionError) as exc:
-                st.error(f"Could not generate an answer: {exc}")
-                llm_response = None
+                else:
+                    if use_reranker:
+                        _warm_reranker_model()
+                    outcome = answer_question(
+                        question=query,
+                        document_ids=selected_documents,
+                        mode=selected_mode,
+                        top_k=config.DEFAULT_TOP_K,
+                        final_k=final_k,
+                        use_reranker=use_reranker,
+                        distance_threshold=distance_threshold,
+                        min_rerank_score=min_rerank_score,
+                        chat_history=st.session_state.chat_history,
+                    )
+                    response_data = {
+                        "question": outcome.question,
+                        "rewritten_query": outcome.rewritten_query,
+                        "answer": outcome.answer,
+                        "refused": outcome.refused,
+                        "mode": outcome.mode,
+                        "reranked": outcome.reranked,
+                        "queries_used": outcome.queries_used,
+                        "retrieval_latency_ms": outcome.retrieval_latency_ms,
+                        "llm_latency_ms": outcome.llm_latency_ms,
+                        "total_tokens": outcome.total_tokens,
+                        "citations": [asdict(c) for c in outcome.citations],
+                    }
+        except (APIClientError, LLMServiceError, ConnectionError, ValueError, FileNotFoundError) as exc:
+            st.error(f"Could not process question: {exc}")
 
-            if llm_response is not None:
-                answer = llm_response.text
+        if response_data is not None:
+            citations = response_data.get("citations") or []
+            answer = response_data["answer"]
+            if response_data.get("refused") and not citations:
+                st.warning(answer)
+            else:
                 st.session_state.chat_history.append(
                     {"question": query, "answer": answer}
                 )
 
                 st.header("💡 Answer")
-                token_info = (
-                    f" · Tokens: **{llm_response.total_tokens}**"
-                    if llm_response.total_tokens is not None
-                    else ""
-                )
+                total_tokens = response_data.get("total_tokens")
+                token_info = f" · Tokens: **{total_tokens}**" if total_tokens is not None else ""
                 st.caption(
-                    f"Mode: **{RETRIEVAL_MODES[retrieval_output.mode]}** · "
-                    f"Reranked: **{'Yes' if retrieval_output.reranked else 'No'}** · "
-                    f"Retrieval: **{retrieval_output.latency_ms:.1f} ms** · "
-                    f"LLM: **{llm_response.latency_ms:.1f} ms**{token_info}"
+                    f"Mode: **{RETRIEVAL_MODES.get(response_data['mode'], response_data['mode'])}** · "
+                    f"Reranked: **{'Yes' if response_data['reranked'] else 'No'}** · "
+                    f"Retrieval: **{response_data['retrieval_latency_ms']:.1f} ms** · "
+                    f"LLM: **{response_data['llm_latency_ms']:.1f} ms**{token_info}"
                 )
-                if rewritten_query.lower() != query.strip().lower():
-                    st.caption(f"Rewritten query: *{rewritten_query}*")
-                if len(retrieval_output.queries_used) > 1:
+                rewritten = response_data.get("rewritten_query", "")
+                if rewritten and rewritten.lower() != query.strip().lower():
+                    st.caption(f"Rewritten query: *{rewritten}*")
+                queries_used = response_data.get("queries_used") or []
+                if len(queries_used) > 1:
                     st.caption(
-                        "Queries searched: "
-                        + " | ".join(f"*{q}*" for q in retrieval_output.queries_used)
+                        "Queries searched: " + " | ".join(f"*{q}*" for q in queries_used)
                     )
                 st.write(answer)
 
                 st.header("📚 Sources")
-                for i, item in enumerate(included_results, start=1):
-                    meta = item.metadata
-                    doc_label = meta.get("document_id", "Unknown")
-                    file_type = str(meta.get("file_type", "pdf")).upper()
-                    page_label = meta.get("page", "?")
-                    location_label = format_source_location(meta)
+                for c in citations:
+                    doc_label = c["document_id"]
+                    file_type = str(c.get("file_type", "pdf")).upper()
+                    location_label = c.get("location", f"Page {c.get('page', '?')}")
 
-                    with st.expander(f"Source {i} — {doc_label} [{file_type}] ({location_label})"):
+                    with st.expander(
+                        f"Source {c['source_index']} — {doc_label} [{file_type}] ({location_label})"
+                    ):
                         st.write(f"**Document:** {doc_label}")
                         st.write(f"**Format:** {file_type}")
-                        st.write(f"**File:** {meta.get('source', 'N/A')}")
-                        st.write(f"**Section:** {meta.get('section', 'N/A')}")
-                        if "sheet" in meta:
-                            st.write(f"**Sheet:** {meta['sheet']}")
-                        if "slide" in meta:
-                            st.write(f"**Slide:** {meta['slide']}")
-                        if "row_start" in meta:
-                            st.write(f"**Rows:** {meta['row_start']}-{meta.get('row_end', '?')}")
+                        st.write(f"**File:** {c.get('source', 'N/A')}")
+                        st.write(f"**Section:** {c.get('section', 'N/A')}")
                         if file_type == "PDF":
-                            st.write(f"**Page:** {page_label}")
-                        st.write(f"**Chunk ID:** `{item.chunk_id}`")
-                        if item.distance is not None:
-                            st.write(f"**ChromaDB Distance:** {item.distance:.4f}")
-                        if item.bm25_score is not None:
-                            st.write(f"**BM25 Score:** {item.bm25_score:.4f}")
-                        if item.rrf_score is not None:
-                            st.write(f"**RRF Score:** {item.rrf_score:.6f}")
-                        if item.rerank_score is not None:
-                            st.write(f"**Reranker Score:** {item.rerank_score:.4f}")
-                        st.write(item.text)
+                            st.write(f"**Page:** {c.get('page', '?')}")
+                        st.write(f"**Chunk ID:** `{c['chunk_id']}`")
+                        if c.get("distance") is not None:
+                            st.write(f"**ChromaDB Distance:** {c['distance']:.4f}")
+                        if c.get("bm25_score") is not None:
+                            st.write(f"**BM25 Score:** {c['bm25_score']:.4f}")
+                        if c.get("rrf_score") is not None:
+                            st.write(f"**RRF Score:** {c['rrf_score']:.6f}")
+                        if c.get("rerank_score") is not None:
+                            st.write(f"**Reranker Score:** {c['rerank_score']:.4f}")
+                        st.write(c["text"])
 
 
 # ==================================================

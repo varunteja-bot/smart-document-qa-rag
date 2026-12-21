@@ -2,6 +2,29 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.7.0] - 2026-12-21 — Phase 7: FastAPI Backend
+### Added
+- Installed `fastapi==0.168.3` and pinned FastAPI stack (`fastapi`, `uvicorn`, `python-multipart`, `httpx`) in `requirements.txt`.
+- `backend/services/rag_service.py` — decoupled service orchestration shared by HTTP routes and Streamlit (`get_health_status`, `list_stored_documents`, `upload_document_bytes`, `remove_document`, `answer_question`).
+- `backend/api/schemas.py` — Pydantic v2 request/response contracts (`HealthResponse`, `DocumentListResponse`, `UploadResponse`, `DeleteDocumentResponse`, `QueryRequest`, `QueryResponse`, `SourceCitation`, `ErrorResponse`).
+- `backend/api/dependencies.py` — dependency provider `get_active_collection()` for clean testing overrides.
+- `backend/api/main.py` — FastAPI REST app with OpenAPI docs (`/docs`) and endpoints:
+  - `GET /health`
+  - `GET /documents`
+  - `POST /documents/upload` (400/413/415 validation)
+  - `DELETE /documents/{document_id}` (404 handling)
+  - `POST /query` (400/404/422/503 handling, citations, latency, token usage)
+- `backend/api_client.py` — `RAGApiClient` HTTP client connecting Streamlit to FastAPI when enabled.
+
+### Changed
+- Added `API_BASE_URL` setting in `backend/config.py` and `.env.example`.
+- Updated `app.py` to support both **Direct Backend Mode** (default) and **FastAPI Server Mode** via sidebar toggle or `API_BASE_URL`.
+
+### Verified
+- Tested all FastAPI endpoints independently via `TestClient` against an isolated temp DB (`/health`, `/openapi.json`, `/docs`, `/documents/upload` + 415/400/dedup, `/documents`, `/query` + 422/404/200 citations, `/documents/{id}` + 404).
+- Verified `RAGApiClient` -> FastAPI roundtrip and `app.py` syntax compile (`exit code 0`).
+- Confirmed live `chroma_db/` untouched (82 chunks).
+
 ## [0.6.0] - 2026-12-21 — Phase 6: RAG Evaluation Framework
 ### Added
 - `evaluation/golden_dataset.json` — ground-truth dataset verified against actual chunks in `chroma_db/` (`Module-3-ML.pdf` & `cloud_computing_test.pdf`), containing 12 answerable questions (`exact_keyword`, `semantic`, and multi-turn `follow_up`) with exact `relevant_chunk_ids`, `expected_answer`, and `expected_facts`, plus 5 unanswerable questions.

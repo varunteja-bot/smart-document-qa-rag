@@ -40,9 +40,9 @@
 - [x] Compare Vector, BM25, Hybrid, Hybrid+RRF, Hybrid+RRF+Rerank, and Multi-Query (plus chunking strategies)
 
 ## Phase 7 — FastAPI Backend
-- [ ] Add `fastapi` and implement `/health`, `/documents`, `/query` endpoints
-- [ ] Pydantic request/response schemas, validation, HTTP status codes, OpenAPI docs
-- [ ] Connect Streamlit frontend to FastAPI after independent API testing
+- [x] Add `fastapi` and implement `/health`, `/documents`, `/query` endpoints
+- [x] Pydantic request/response schemas, validation, HTTP status codes, OpenAPI docs
+- [x] Connect Streamlit frontend to FastAPI after independent API testing
 
 ## Phase 8 — Enterprise Features
 - [ ] User registration/login (bcrypt + token/session management)
