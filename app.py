@@ -14,8 +14,8 @@ from backend.database.embeddings import get_embedding_model
 from backend.generation.llm import LLMServiceError, generate_answer
 from backend.generation.query_rewriting import rewrite_query
 from backend.ingestion.processor import save_and_ingest_upload
-from backend.retrieval.reranking import get_reranker_model, rerank_chunks
-from backend.retrieval.vector_search import vector_search
+from backend.retrieval.pipeline import RETRIEVAL_MODES, retrieve_documents
+from backend.retrieval.reranking import get_reranker_model
 
 
 # ==================================================
@@ -55,6 +55,46 @@ def _warm_reranker_model():
 
 # Ensure embedding model is cached once per Streamlit server process.
 _warm_embedding_model()
+
+
+# ==================================================
+# 2B. RETRIEVAL SETTINGS SIDEBAR
+# ==================================================
+
+with st.sidebar:
+    st.header("⚙️ Retrieval Settings")
+    ui_modes = [
+        "hybrid_rrf",
+        "vector",
+        "bm25",
+        "multi_query",
+        "query_expansion",
+    ]
+    selected_mode = st.selectbox(
+        "Retrieval strategy",
+        options=ui_modes,
+        index=0,
+        format_func=lambda key: RETRIEVAL_MODES[key],
+    )
+    use_reranker = st.checkbox(
+        "Enable Cross-Encoder reranking",
+        value=True,
+        help="Re-scores top candidates using cross-encoder/ms-marco-MiniLM-L-6-v2.",
+    )
+    final_k = st.slider(
+        "Final source chunks",
+        min_value=1,
+        max_value=5,
+        value=config.DEFAULT_FINAL_K,
+    )
+    distance_threshold = st.slider(
+        "Vector distance threshold",
+        min_value=0.5,
+        max_value=2.0,
+        value=float(config.DISTANCE_THRESHOLD),
+        step=0.05,
+        help="Lower values filter out less relevant vector matches.",
+    )
 
 
 # ==================================================
@@ -161,23 +201,23 @@ if st.button("Ask"):
         # Skip LLM rewriting automatically when chat history is empty.
         rewritten_query = rewrite_query(query, st.session_state.chat_history)
 
-        candidates = vector_search(
+        if use_reranker:
+            _warm_reranker_model()
+
+        retrieval_output = retrieve_documents(
             query=rewritten_query,
+            mode=selected_mode,
             top_k=config.DEFAULT_TOP_K,
-            distance_threshold=config.DISTANCE_THRESHOLD,
+            final_k=final_k,
+            use_reranker=use_reranker,
+            distance_threshold=distance_threshold,
             document_ids=selected_documents,
         )
+        final_results = retrieval_output.chunks
 
-        if not candidates:
+        if not final_results:
             st.warning("No relevant information found in the selected documents.")
         else:
-            _warm_reranker_model()
-            final_results = rerank_chunks(
-                query=rewritten_query,
-                candidates=candidates,
-                top_k=config.DEFAULT_FINAL_K,
-            )
-
             context = "\n\n".join(item.text for item in final_results)
 
             try:
@@ -197,8 +237,18 @@ if st.button("Ask"):
                 )
 
                 st.header("💡 Answer")
+                st.caption(
+                    f"Mode: **{RETRIEVAL_MODES[retrieval_output.mode]}** · "
+                    f"Reranked: **{'Yes' if retrieval_output.reranked else 'No'}** · "
+                    f"Retrieval latency: **{retrieval_output.latency_ms:.1f} ms**"
+                )
                 if rewritten_query.lower() != query.strip().lower():
-                    st.caption(f"Search query used: *{rewritten_query}*")
+                    st.caption(f"Rewritten query: *{rewritten_query}*")
+                if len(retrieval_output.queries_used) > 1:
+                    st.caption(
+                        "Queries searched: "
+                        + " | ".join(f"*{q}*" for q in retrieval_output.queries_used)
+                    )
                 st.write(answer)
 
                 st.header("📚 Sources")
@@ -234,6 +284,10 @@ if st.button("Ask"):
                         st.write(f"**Chunk ID:** `{item.chunk_id}`")
                         if item.distance is not None:
                             st.write(f"**ChromaDB Distance:** {item.distance:.4f}")
+                        if item.bm25_score is not None:
+                            st.write(f"**BM25 Score:** {item.bm25_score:.4f}")
+                        if item.rrf_score is not None:
+                            st.write(f"**RRF Score:** {item.rrf_score:.6f}")
                         if item.rerank_score is not None:
                             st.write(f"**Reranker Score:** {item.rerank_score:.4f}")
                         st.write(item.text)

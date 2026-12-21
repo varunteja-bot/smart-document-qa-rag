@@ -2,6 +2,22 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.4.0] - 2026-12-21 — Phase 4: Advanced RAG Retrieval
+### Added
+- `backend/retrieval/keyword_search.py` — improved BM25Okapi keyword retrieval with technical-term tokenizer (preserves `c++`, `tf-idf`, `node.js`, `bm25`, etc.), stopword filtering with fallback, zero-score filtering, and document isolation.
+- `backend/retrieval/hybrid_search.py` — `reciprocal_rank_fusion()` implementing `RRF(d) = sum(1 / (k + rank_i(d)))` with configurable `k=60` (Cormack et al., 2009), stable `chunk_id` deduplication, non-mutating score merging, `hybrid_union_search()` (plain baseline), and `hybrid_rrf_search()`.
+- `backend/retrieval/query_expansion.py` — separate Multi-Query Retrieval (keeps original question, cleans bullet/number prefixes, ID-based dedup, RRF fusion) and standalone Query Expansion (single expanded retrieval pass) with graceful fallback on LLM errors.
+- `backend/retrieval/pipeline.py` — unified `retrieve_documents()` dispatcher across all 6 modes (`vector`, `bm25`, `hybrid_union`, `hybrid_rrf`, `multi_query`, `query_expansion`) with optional Cross-Encoder reranking and latency timing.
+- Added `fixed_size_chunk_units()` and `sentence_aware_chunk_units()` to `backend/ingestion/chunking.py` for controlled Phase 6 chunking comparisons.
+
+### Changed
+- Updated `backend/config.py` with `RRF_K=60`, `BM25_TOP_K=10`, `MULTI_QUERY_COUNT=3`, and `DEFAULT_RETRIEVAL_MODE="hybrid_rrf"`.
+- Kept `backend/retrieval/__init__.py` lightweight (no eager PyTorch/Transformers/Gemini imports).
+- Added Retrieval Settings sidebar in `app.py` (mode selector, Cross-Encoder toggle, Top-K slider, distance threshold slider) plus latency and BM25/RRF score displays in Sources.
+
+### Verified
+- All 8 Phase 4 tests passed (`exit code 0`): syntax, tokenizer, exact RRF math (`0.032522`), ID-based dedup, multi-query & query expansion, BM25 document isolation, full pipeline timing (`bm25`: 21.1 ms, `vector`: 106.2 ms, `hybrid_union`: 108.8 ms, `hybrid_rrf`: 198.0 ms, `hybrid_rrf+rerank` incl. cold load: 2355.3 ms), chunking variants on `sample.pdf` (`section=7, fixed=6, sentence=6`), and live ChromaDB untouched (82 chunks).
+
 ## [0.3.0] - 2026-12-21 — Phase 3: Multi-Format Document Support
 ### Added
 - Installed `python-docx==1.2.0`, `openpyxl==3.1.5`, and `python-pptx==1.0.2` (pinned in `requirements.txt`).

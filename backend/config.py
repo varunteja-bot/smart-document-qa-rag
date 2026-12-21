@@ -60,6 +60,12 @@ GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 DEFAULT_TOP_K: int = _get_int("DEFAULT_TOP_K", 5)
 DEFAULT_FINAL_K: int = _get_int("DEFAULT_FINAL_K", 3)
 DISTANCE_THRESHOLD: float = _get_float("DISTANCE_THRESHOLD", 1.5)
+# RRF smoothing constant (Cormack et al., 2009): dampens extreme rank #1 bias so
+# chunks consistently ranked high by multiple retrievers float to the top.
+RRF_K: int = _get_int("RRF_K", 60)
+BM25_TOP_K: int = _get_int("BM25_TOP_K", 10)
+MULTI_QUERY_COUNT: int = _get_int("MULTI_QUERY_COUNT", 3)
+DEFAULT_RETRIEVAL_MODE: str = os.getenv("DEFAULT_RETRIEVAL_MODE", "hybrid_rrf").strip()
 CHUNK_SIZE: int = _get_int("CHUNK_SIZE", 500)
 CHUNK_OVERLAP_SENTENCES: int = _get_int("CHUNK_OVERLAP_SENTENCES", 1)
 

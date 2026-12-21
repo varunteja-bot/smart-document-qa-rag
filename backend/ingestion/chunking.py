@@ -330,3 +330,88 @@ def chunk_units(
             _append_chunk(part, section_title, page_num, file_type)
 
     return chunks
+
+
+def fixed_size_chunk_units(
+    units: Sequence[ExtractedUnit],
+    document_id: str,
+    source: str,
+    content_hash: str = "",
+    chunk_size: int | None = None,
+    overlap_chars: int = 50,
+) -> list[DocumentChunk]:
+    """Fixed character-window chunking baseline for evaluation comparisons."""
+    if not units:
+        return []
+    max_chars = max(50, chunk_size if chunk_size is not None else config.CHUNK_SIZE)
+    step = max(1, max_chars - max(0, min(overlap_chars, max_chars // 2)))
+    file_type = units[0].file_type
+    full_text, page_spans = _build_full_text_and_page_spans(units)
+
+    chunks: list[DocumentChunk] = []
+    chunk_index = 0
+    for start in range(0, len(full_text), step):
+        piece = full_text[start : start + max_chars].strip()
+        if not piece:
+            continue
+        chunk_id = f"{document_id}_{chunk_index}"
+        meta: dict[str, Any] = {
+            "document_id": document_id,
+            "source": source,
+            "section": "Fixed Window",
+            "page": int(_page_for_offset(start, page_spans)),
+            "chunk_id": chunk_id,
+            "chunk_index": chunk_index,
+            "file_type": file_type,
+        }
+        if content_hash:
+            meta["content_hash"] = content_hash
+        chunks.append(
+            DocumentChunk(chunk_id=chunk_id, text=piece, metadata=_sanitize_metadata(meta))
+        )
+        chunk_index += 1
+        if start + max_chars >= len(full_text):
+            break
+    return chunks
+
+
+def sentence_aware_chunk_units(
+    units: Sequence[ExtractedUnit],
+    document_id: str,
+    source: str,
+    content_hash: str = "",
+    chunk_size: int | None = None,
+    overlap_sentences: int | None = None,
+) -> list[DocumentChunk]:
+    """Sentence-aware overlapping chunking (without section splitting) for evaluation."""
+    if not units:
+        return []
+    max_chars = chunk_size if chunk_size is not None else config.CHUNK_SIZE
+    overlap_n = (
+        overlap_sentences
+        if overlap_sentences is not None
+        else config.CHUNK_OVERLAP_SENTENCES
+    )
+    file_type = units[0].file_type
+    full_text, page_spans = _build_full_text_and_page_spans(units)
+
+    chunks: list[DocumentChunk] = []
+    for chunk_index, (offset, part) in enumerate(
+        _chunk_text_block(full_text, max_chars, overlap_n)
+    ):
+        chunk_id = f"{document_id}_{chunk_index}"
+        meta: dict[str, Any] = {
+            "document_id": document_id,
+            "source": source,
+            "section": "Sentence Block",
+            "page": int(_page_for_offset(offset, page_spans)),
+            "chunk_id": chunk_id,
+            "chunk_index": chunk_index,
+            "file_type": file_type,
+        }
+        if content_hash:
+            meta["content_hash"] = content_hash
+        chunks.append(
+            DocumentChunk(chunk_id=chunk_id, text=part, metadata=_sanitize_metadata(meta))
+        )
+    return chunks

@@ -22,11 +22,11 @@
 - [x] Support content-hash duplicate detection & multi-format upload/delete in UI
 
 ## Phase 4 — Advanced RAG Retrieval
-- [ ] Improved BM25 keyword search with document filtering
-- [ ] Hybrid retrieval + Reciprocal Rank Fusion (RRF)
-- [ ] Multi-query retrieval with ID-based deduplication & RRF
-- [ ] Standalone query expansion module
-- [ ] Compare chunking strategies using evaluation metrics
+- [x] Improved BM25 keyword search with document filtering
+- [x] Hybrid retrieval + Reciprocal Rank Fusion (RRF)
+- [x] Multi-query retrieval with ID-based deduplication & RRF
+- [x] Standalone query expansion module
+- [x] Add alternative chunking helpers (comparison run in Phase 6)
 
 ## Phase 5 — Answer Quality & Reliability
 - [ ] Strengthen prompt-injection defenses & citation grounding
