@@ -29,9 +29,9 @@
 - [x] Add alternative chunking helpers (comparison run in Phase 6)
 
 ## Phase 5 — Answer Quality & Reliability
-- [ ] Strengthen prompt-injection defenses & citation grounding
-- [ ] Context deduplication & token/length budget management
-- [ ] Latency & token usage tracking
+- [x] Strengthen prompt-injection defenses & citation grounding
+- [x] Context deduplication & token/length budget management
+- [x] Latency & token usage tracking
 
 ## Phase 6 — RAG Evaluation Framework
 - [ ] Build golden evaluation dataset for `Module-3-ML.pdf` & `cloud_computing_test.pdf` (plus `sample.pdf` optional)

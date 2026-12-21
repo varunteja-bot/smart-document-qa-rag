@@ -44,6 +44,16 @@ def _get_float(env_var: str, default: float) -> float:
         return default
 
 
+def _get_optional_float(env_var: str, default: float | None = None) -> float | None:
+    raw = os.getenv(env_var)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
 # Storage paths
 CHROMA_DB_DIR: Path = _resolve_path("CHROMA_DB_DIR", "chroma_db")
 CHROMA_COLLECTION: str = os.getenv("CHROMA_COLLECTION", "documents").strip() or "documents"
@@ -74,6 +84,7 @@ MAX_UPLOAD_MB: int = _get_int("MAX_UPLOAD_MB", 25)
 MAX_UPLOAD_BYTES: int = MAX_UPLOAD_MB * 1024 * 1024
 MAX_CHAT_HISTORY_TURNS: int = _get_int("MAX_CHAT_HISTORY_TURNS", 6)
 MAX_CONTEXT_CHARS: int = _get_int("MAX_CONTEXT_CHARS", 8000)
+MIN_RERANK_SCORE: float | None = _get_optional_float("MIN_RERANK_SCORE", None)
 
 # Supported document extensions
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pdf", ".docx", ".txt", ".csv", ".xlsx", ".pptx")

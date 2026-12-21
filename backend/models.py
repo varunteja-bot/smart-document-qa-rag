@@ -59,3 +59,16 @@ class IngestResult:
     chunk_count: int
     message: str
     content_hash: str = ""
+
+
+@dataclass(frozen=True)
+class LLMResponse:
+    """Structured generation output with latency, token usage, and refusal flag."""
+
+    text: str
+    model: str
+    latency_ms: float
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    refused: bool = False

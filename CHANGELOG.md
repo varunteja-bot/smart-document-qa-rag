@@ -2,6 +2,20 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.5.0] - 2026-12-21 — Phase 5: Answer Quality & Reliability
+### Added
+- `backend/generation/context.py` — context deduplication (`deduplicate_chunks` by ID and normalized text), optional relevance filtering (`filter_by_relevance`), consistent location formatting (`format_source_location`), whole-chunk budget-capped source-tagged builder (`build_context`), and prompt-injection tag sanitization (`sanitize_untrusted_text`).
+- `LLMResponse` dataclass in `backend/models.py` capturing answer text, model name, LLM latency (ms), prompt/completion/total token counts, and `refused` flag.
+- `MIN_RERANK_SCORE` optional setting in `backend/config.py`.
+
+### Changed
+- Upgraded `backend/generation/prompts.py` with inline `[Source N]` citation rules, strict single-use `<document_context>` delimiter isolation, and sanitization of untrusted text in context, queries, and history.
+- Upgraded `backend/generation/llm.py` with `generate_text_with_usage()` and `generate_answer_result()`, extracting Gemini `usage_metadata` tokens, tracking LLM latency, handling blocked/empty outputs gracefully, and preserving backward-compatible `generate_answer()`.
+- Updated `app.py` to apply relevance filtering, deduplicated source-tagged context building, synced source citations (only chunks sent to Gemini), LLM latency/token display, and an optional sidebar minimum reranker score slider.
+
+### Verified
+- Passed all 5 Phase 5 checks (`exit code 0`): syntax compile, context dedup/relevance/budget/XML sanitization, prompt delimiter uniqueness & history cap, mocked Gemini token accounting/blocked fallback/transient retry/error handling, and live ChromaDB integrity (82 chunks untouched).
+
 ## [0.4.0] - 2026-12-21 — Phase 4: Advanced RAG Retrieval
 ### Added
 - `backend/retrieval/keyword_search.py` — improved BM25Okapi keyword retrieval with technical-term tokenizer (preserves `c++`, `tf-idf`, `node.js`, `bm25`, etc.), stopword filtering with fallback, zero-score filtering, and document isolation.

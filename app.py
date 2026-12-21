@@ -11,7 +11,13 @@ import streamlit as st
 from backend import config
 from backend.database.chroma_client import delete_document, list_documents
 from backend.database.embeddings import get_embedding_model
-from backend.generation.llm import LLMServiceError, generate_answer
+from backend.generation.context import (
+    build_context,
+    filter_by_relevance,
+    format_source_location,
+)
+from backend.generation.llm import LLMServiceError, generate_answer_result
+from backend.generation.prompts import REFUSAL_MESSAGE
 from backend.generation.query_rewriting import rewrite_query
 from backend.ingestion.processor import save_and_ingest_upload
 from backend.retrieval.pipeline import RETRIEVAL_MODES, retrieve_documents
@@ -95,6 +101,20 @@ with st.sidebar:
         step=0.05,
         help="Lower values filter out less relevant vector matches.",
     )
+    enable_rerank_filter = st.checkbox(
+        "Filter weak reranked chunks",
+        value=False,
+        help="Reject chunks below a minimum Cross-Encoder relevance score.",
+    )
+    min_rerank_score = None
+    if enable_rerank_filter and use_reranker:
+        min_rerank_score = st.slider(
+            "Min Cross-Encoder score",
+            min_value=-10.0,
+            max_value=5.0,
+            value=-5.0,
+            step=0.5,
+        )
 
 
 # ==================================================
@@ -213,34 +233,47 @@ if st.button("Ask"):
             distance_threshold=distance_threshold,
             document_ids=selected_documents,
         )
-        final_results = retrieval_output.chunks
+        filtered_results = filter_by_relevance(
+            retrieval_output.chunks,
+            min_rerank_score=min_rerank_score,
+        )
+        context, included_results = build_context(
+            filtered_results,
+            max_chars=config.MAX_CONTEXT_CHARS,
+            include_source_tags=True,
+        )
 
-        if not final_results:
-            st.warning("No relevant information found in the selected documents.")
+        if not included_results or not context:
+            st.warning(REFUSAL_MESSAGE)
         else:
-            context = "\n\n".join(item.text for item in final_results)
-
             try:
                 with st.spinner("Thinking..."):
-                    answer = generate_answer(
+                    llm_response = generate_answer_result(
                         question=query,
                         context=context,
                         chat_history=st.session_state.chat_history,
                     )
             except (LLMServiceError, ConnectionError) as exc:
                 st.error(f"Could not generate an answer: {exc}")
-                answer = None
+                llm_response = None
 
-            if answer is not None:
+            if llm_response is not None:
+                answer = llm_response.text
                 st.session_state.chat_history.append(
                     {"question": query, "answer": answer}
                 )
 
                 st.header("💡 Answer")
+                token_info = (
+                    f" · Tokens: **{llm_response.total_tokens}**"
+                    if llm_response.total_tokens is not None
+                    else ""
+                )
                 st.caption(
                     f"Mode: **{RETRIEVAL_MODES[retrieval_output.mode]}** · "
                     f"Reranked: **{'Yes' if retrieval_output.reranked else 'No'}** · "
-                    f"Retrieval latency: **{retrieval_output.latency_ms:.1f} ms**"
+                    f"Retrieval: **{retrieval_output.latency_ms:.1f} ms** · "
+                    f"LLM: **{llm_response.latency_ms:.1f} ms**{token_info}"
                 )
                 if rewritten_query.lower() != query.strip().lower():
                     st.caption(f"Rewritten query: *{rewritten_query}*")
@@ -252,21 +285,12 @@ if st.button("Ask"):
                 st.write(answer)
 
                 st.header("📚 Sources")
-                for i, item in enumerate(final_results, start=1):
+                for i, item in enumerate(included_results, start=1):
                     meta = item.metadata
                     doc_label = meta.get("document_id", "Unknown")
                     file_type = str(meta.get("file_type", "pdf")).upper()
                     page_label = meta.get("page", "?")
-                    if "slide" in meta:
-                        location_label = f"Slide {meta['slide']}"
-                    elif "sheet" in meta:
-                        location_label = f"Sheet: {meta['sheet']}"
-                    elif file_type == "CSV" and "row_start" in meta:
-                        location_label = f"Rows {meta['row_start']}-{meta.get('row_end', '?')}"
-                    elif file_type == "DOCX":
-                        location_label = meta.get("section", "Document")
-                    else:
-                        location_label = f"Page {page_label}"
+                    location_label = format_source_location(meta)
 
                     with st.expander(f"Source {i} — {doc_label} [{file_type}] ({location_label})"):
                         st.write(f"**Document:** {doc_label}")
