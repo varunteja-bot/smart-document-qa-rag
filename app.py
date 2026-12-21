@@ -1,12 +1,12 @@
 """Streamlit frontend for the Smart Document Q&A RAG System.
 
-Supports two execution modes:
-1. Direct Backend Mode (default): runs `backend.services.rag_service` in-process.
-2. FastAPI Mode: connects over HTTP to a running FastAPI server (`uvicorn backend.api.main:app`).
+Supports authenticated multi-user document isolation, pagination,
+multiple retrieval strategies, and both Direct Backend & FastAPI Server modes.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 
 import streamlit as st
@@ -17,12 +17,15 @@ from backend.database.embeddings import get_embedding_model
 from backend.generation.llm import LLMServiceError
 from backend.retrieval.pipeline import RETRIEVAL_MODES
 from backend.retrieval.reranking import get_reranker_model
+from backend.security.auth import AuthError, InvalidCredentialsError, UserStore
 from backend.services.rag_service import (
     answer_question,
-    list_stored_documents,
+    list_stored_documents_paginated,
     remove_document,
     upload_document_bytes,
 )
+
+DOCS_PER_PAGE = 10
 
 
 # ==================================================
@@ -36,18 +39,22 @@ st.set_page_config(
 )
 
 st.title("📚 Smart Document Q&A")
-st.write("Upload documents and ask grounded questions with source citations.")
+st.write("Secure multi-format RAG platform with citations and per-user document isolation.")
 
 
 # ==================================================
-# 2. SESSION STATE & SIDEBAR CONTROLS
+# 2. SESSION STATE & MODEL CACHING
 # ==================================================
 
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []
-
-if "deleted_documents" not in st.session_state:
-    st.session_state.deleted_documents = set()
+for key, default in {
+    "chat_history": [],
+    "deleted_documents": set(),
+    "auth_user": None,
+    "auth_token": None,
+    "doc_page": 1,
+}.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
 
 
 @st.cache_resource
@@ -60,6 +67,15 @@ def _warm_reranker_model():
     return get_reranker_model()
 
 
+@st.cache_resource
+def _get_user_store():
+    return UserStore()
+
+
+# ==================================================
+# 3. SIDEBAR: BACKEND CONNECTION, AUTH & SETTINGS
+# ==================================================
+
 with st.sidebar:
     st.header("🔌 Backend Connection")
     use_api = st.checkbox(
@@ -67,16 +83,68 @@ with st.sidebar:
         value=bool(config.API_BASE_URL),
         help="Start FastAPI with: uvicorn backend.api.main:app --reload",
     )
-    api_url = ""
     api_client: RAGApiClient | None = None
     if use_api:
         api_url = st.text_input(
             "FastAPI URL",
             value=config.API_BASE_URL or "http://127.0.0.1:8000",
         ).strip()
-        api_client = RAGApiClient(api_url)
+        api_client = RAGApiClient(api_url, access_token=st.session_state.auth_token)
     else:
         _warm_embedding_model()
+
+    st.header("🔐 Account")
+    if st.session_state.auth_user is not None:
+        user = st.session_state.auth_user
+        st.success(f"Signed in as **{user['username']}**")
+        if st.button("Sign out"):
+            st.session_state.auth_user = None
+            st.session_state.auth_token = None
+            st.session_state.chat_history = []
+            st.session_state.doc_page = 1
+            st.rerun()
+    else:
+        auth_tab_login, auth_tab_reg = st.tabs(["Login", "Register"])
+        with auth_tab_login:
+            login_id = st.text_input("Username or email", key="login_id")
+            login_pw = st.text_input("Password", type="password", key="login_pw")
+            if st.button("Sign in", key="btn_login"):
+                try:
+                    if api_client is not None:
+                        res = api_client.login(login_id, login_pw)
+                        st.session_state.auth_token = res["access_token"]
+                        st.session_state.auth_user = res["user"]
+                    else:
+                        rec = _get_user_store().authenticate_user(login_id, login_pw)
+                        st.session_state.auth_user = asdict(rec)
+                        st.session_state.auth_token = None
+                    st.rerun()
+                except (InvalidCredentialsError, APIClientError) as exc:
+                    st.error(str(exc))
+
+        with auth_tab_reg:
+            reg_user = st.text_input("Username (3-32 chars)", key="reg_user")
+            reg_email = st.text_input("Email", key="reg_email")
+            reg_pw = st.text_input("Password (min 8 chars)", type="password", key="reg_pw")
+            if st.button("Create account", key="btn_reg"):
+                try:
+                    if api_client is not None:
+                        res = api_client.register(reg_user, reg_email, reg_pw)
+                        st.session_state.auth_token = res["access_token"]
+                        st.session_state.auth_user = res["user"]
+                    else:
+                        rec = _get_user_store().register_user(reg_user, reg_email, reg_pw)
+                        st.session_state.auth_user = asdict(rec)
+                        st.session_state.auth_token = None
+                    st.rerun()
+                except (AuthError, APIClientError) as exc:
+                    st.error(str(exc))
+
+    include_public = st.checkbox(
+        "Include shared demo documents",
+        value=True,
+        help="Show pre-loaded public demo PDFs alongside your private uploads.",
+    )
 
     st.header("⚙️ Retrieval Settings")
     ui_modes = [
@@ -127,8 +195,15 @@ with st.sidebar:
         )
 
 
+if st.session_state.auth_user is None:
+    st.info("Please **sign in or create an account** in the sidebar to upload and query documents.")
+    st.stop()
+
+current_owner_id: str = st.session_state.auth_user["user_id"]
+
+
 # ==================================================
-# 3. DOCUMENT UPLOAD
+# 4. DOCUMENT UPLOAD
 # ==================================================
 
 allowed_types = [ext.lstrip(".") for ext in config.SUPPORTED_EXTENSIONS]
@@ -163,6 +238,7 @@ if uploaded_files:
                         upload_document_bytes(
                             filename=document_name,
                             data_bytes=uploaded_file.getvalue(),
+                            owner_id=current_owner_id,
                         )
                     )
         except Exception as exc:
@@ -176,48 +252,87 @@ if uploaded_files:
 
 
 # ==================================================
-# 4. STORED DOCUMENTS MANAGEMENT
+# 5. STORED DOCUMENTS MANAGEMENT (PAGINATED)
 # ==================================================
 
-st.header("📚 Uploaded Documents")
+st.header("📚 Accessible Documents")
+
+offset = (st.session_state.doc_page - 1) * DOCS_PER_PAGE
+total_docs = 0
+stored_documents: list[dict] = []
 
 try:
     if api_client is not None:
-        stored_documents = api_client.list_documents()
+        page_payload = api_client.list_documents(
+            limit=DOCS_PER_PAGE,
+            offset=offset,
+            include_public=include_public,
+        )
+        total_docs = int(page_payload.get("total", 0))
+        stored_documents = list(page_payload.get("documents") or [])
     else:
-        stored_documents = [asdict(doc) for doc in list_stored_documents()]
+        docs_page, total_docs = list_stored_documents_paginated(
+            owner_id=current_owner_id,
+            include_public=include_public,
+            limit=DOCS_PER_PAGE,
+            offset=offset,
+        )
+        stored_documents = [asdict(doc) for doc in docs_page]
 except Exception as exc:
     st.error(f"Could not fetch documents: {exc}")
-    stored_documents = []
+
+total_pages = max(1, math.ceil(total_docs / DOCS_PER_PAGE))
+if st.session_state.doc_page > total_pages:
+    st.session_state.doc_page = total_pages
 
 if stored_documents:
     for doc in stored_documents:
         doc_id = doc["document_id"]
         fmt = str(doc.get("file_type") or "pdf").upper()
         chunk_count = doc["chunk_count"]
+        is_owned = doc.get("owner_id") == current_owner_id
+        badge = "🔒 Private" if is_owned else "🌐 Shared Demo"
 
         col1, col2 = st.columns([4, 1])
         with col1:
-            st.write(f"📄 **{doc_id}** `[{fmt}]` — {chunk_count} chunks")
+            st.write(f"📄 **{doc_id}** `[{fmt}]` · {badge} — {chunk_count} chunks")
         with col2:
-            if st.button("🗑️ Delete", key=f"delete_{doc_id}"):
-                try:
-                    if api_client is not None:
-                        del_res = api_client.delete_document(doc_id)
-                        removed = del_res.get("deleted_chunks", 0)
-                    else:
-                        removed = remove_document(doc_id, delete_file=True)
-                    st.session_state.deleted_documents.add(doc_id)
-                    st.success(f"Deleted {doc_id} ({removed} chunks).")
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f"Could not delete `{doc_id}`: {exc}")
+            if is_owned:
+                if st.button("🗑️ Delete", key=f"delete_{doc_id}"):
+                    try:
+                        if api_client is not None:
+                            del_res = api_client.delete_document(doc_id)
+                            removed = del_res.get("deleted_chunks", 0)
+                        else:
+                            removed = remove_document(
+                                doc_id,
+                                owner_id=current_owner_id,
+                                delete_file=True,
+                            )
+                        st.session_state.deleted_documents.add(doc_id)
+                        st.success(f"Deleted {doc_id} ({removed} chunks).")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not delete `{doc_id}`: {exc}")
+
+    if total_pages > 1:
+        p_col1, p_col2, p_col3 = st.columns([1, 2, 1])
+        with p_col1:
+            if st.button("⬅️ Prev", disabled=(st.session_state.doc_page <= 1)):
+                st.session_state.doc_page -= 1
+                st.rerun()
+        with p_col2:
+            st.caption(f"Page {st.session_state.doc_page} of {total_pages} ({total_docs} documents)")
+        with p_col3:
+            if st.button("Next ➡️", disabled=(st.session_state.doc_page >= total_pages)):
+                st.session_state.doc_page += 1
+                st.rerun()
 else:
-    st.info("No documents uploaded yet.")
+    st.info("No accessible documents found. Upload a document above to get started.")
 
 
 # ==================================================
-# 5. DOCUMENT SELECTION & QUESTION INPUT
+# 6. DOCUMENT SELECTION & QUESTION INPUT
 # ==================================================
 
 available_doc_ids = [doc["document_id"] for doc in stored_documents]
@@ -235,12 +350,12 @@ query = st.text_input("Enter your question")
 
 
 # ==================================================
-# 6. RETRIEVE, RERANK & GENERATE ANSWER
+# 7. RETRIEVE, RERANK & GENERATE ANSWER
 # ==================================================
 
 if st.button("Ask"):
     if not available_doc_ids:
-        st.warning("Please upload a document first.")
+        st.warning("Please upload or enable a document first.")
     elif not selected_documents:
         st.warning("Please select at least one document to search.")
     elif not query.strip():
@@ -253,6 +368,7 @@ if st.button("Ask"):
                     response_data = api_client.query(
                         question=query,
                         document_ids=selected_documents,
+                        include_public=include_public,
                         mode=selected_mode,
                         top_k=config.DEFAULT_TOP_K,
                         final_k=final_k,
@@ -267,6 +383,8 @@ if st.button("Ask"):
                     outcome = answer_question(
                         question=query,
                         document_ids=selected_documents,
+                        owner_id=current_owner_id,
+                        include_public=include_public,
                         mode=selected_mode,
                         top_k=config.DEFAULT_TOP_K,
                         final_k=final_k,
@@ -286,9 +404,17 @@ if st.button("Ask"):
                         "retrieval_latency_ms": outcome.retrieval_latency_ms,
                         "llm_latency_ms": outcome.llm_latency_ms,
                         "total_tokens": outcome.total_tokens,
+                        "cached": outcome.cached,
                         "citations": [asdict(c) for c in outcome.citations],
                     }
-        except (APIClientError, LLMServiceError, ConnectionError, ValueError, FileNotFoundError) as exc:
+        except (
+            APIClientError,
+            LLMServiceError,
+            ConnectionError,
+            PermissionError,
+            ValueError,
+            FileNotFoundError,
+        ) as exc:
             st.error(f"Could not process question: {exc}")
 
         if response_data is not None:
@@ -304,11 +430,12 @@ if st.button("Ask"):
                 st.header("💡 Answer")
                 total_tokens = response_data.get("total_tokens")
                 token_info = f" · Tokens: **{total_tokens}**" if total_tokens is not None else ""
+                cache_badge = " · ⚡ Cached" if response_data.get("cached") else ""
                 st.caption(
                     f"Mode: **{RETRIEVAL_MODES.get(response_data['mode'], response_data['mode'])}** · "
                     f"Reranked: **{'Yes' if response_data['reranked'] else 'No'}** · "
                     f"Retrieval: **{response_data['retrieval_latency_ms']:.1f} ms** · "
-                    f"LLM: **{response_data['llm_latency_ms']:.1f} ms**{token_info}"
+                    f"LLM: **{response_data['llm_latency_ms']:.1f} ms**{token_info}{cache_badge}"
                 )
                 rewritten = response_data.get("rewritten_query", "")
                 if rewritten and rewritten.lower() != query.strip().lower():
@@ -348,7 +475,7 @@ if st.button("Ask"):
 
 
 # ==================================================
-# 7. CHAT HISTORY
+# 8. CHAT HISTORY
 # ==================================================
 
 if st.session_state.chat_history:

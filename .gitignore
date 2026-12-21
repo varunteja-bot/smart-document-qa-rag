@@ -20,10 +20,13 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local vector database, uploaded files & backups
+# Local vector database, user auth DB, uploaded files, logs & backups
 chroma_db/
 data/
 backups/
+users.db
+*.db
+logs/
 
 # OS & editor files
 .DS_Store

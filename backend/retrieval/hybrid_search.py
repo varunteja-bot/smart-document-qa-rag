@@ -79,6 +79,8 @@ def hybrid_union_search(
     bm25_top_k: int | None = None,
     distance_threshold: float | None = None,
     document_ids: Sequence[str] | None = None,
+    owner_id: str | None = None,
+    include_public: bool = False,
     collection: Collection | None = None,
 ) -> list[RetrievedChunk]:
     """Combine vector and BM25 candidates by simple ID-based union (no RRF).
@@ -93,12 +95,16 @@ def hybrid_union_search(
         top_k=v_k,
         distance_threshold=distance_threshold,
         document_ids=document_ids,
+        owner_id=owner_id,
+        include_public=include_public,
         collection=collection,
     )
     bm25_results = bm25_search(
         query=query,
         top_k=b_k,
         document_ids=document_ids,
+        owner_id=owner_id,
+        include_public=include_public,
         collection=collection,
     )
 
@@ -133,6 +139,8 @@ def hybrid_rrf_search(
     distance_threshold: float | None = None,
     rrf_k: int | None = None,
     document_ids: Sequence[str] | None = None,
+    owner_id: str | None = None,
+    include_public: bool = False,
     collection: Collection | None = None,
 ) -> list[RetrievedChunk]:
     """Retrieve candidates with vector + BM25 and fuse them using RRF."""
@@ -145,12 +153,16 @@ def hybrid_rrf_search(
         top_k=v_k,
         distance_threshold=distance_threshold,
         document_ids=document_ids,
+        owner_id=owner_id,
+        include_public=include_public,
         collection=collection,
     )
     bm25_results = bm25_search(
         query=query,
         top_k=b_k,
         document_ids=document_ids,
+        owner_id=owner_id,
+        include_public=include_public,
         collection=collection,
     )
 

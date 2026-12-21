@@ -1,4 +1,4 @@
-"""Unified retrieval pipeline dispatcher with latency timing."""
+"""Unified retrieval pipeline dispatcher with latency timing and ACL support."""
 
 from __future__ import annotations
 
@@ -46,6 +46,8 @@ def retrieve_documents(
     distance_threshold: float | None = None,
     rrf_k: int | None = None,
     document_ids: Sequence[str] | None = None,
+    owner_id: str | None = None,
+    include_public: bool = False,
     collection: Collection | None = None,
 ) -> RetrievalOutput:
     """Run the selected retrieval strategy with optional Cross-Encoder reranking."""
@@ -66,6 +68,8 @@ def retrieve_documents(
             top_k=candidate_k,
             distance_threshold=distance_threshold,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
     elif selected_mode == "bm25":
@@ -73,6 +77,8 @@ def retrieve_documents(
             query=query,
             top_k=candidate_k,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
     elif selected_mode == "hybrid_union":
@@ -83,6 +89,8 @@ def retrieve_documents(
             bm25_top_k=candidate_k,
             distance_threshold=distance_threshold,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
     elif selected_mode == "hybrid_rrf":
@@ -92,6 +100,8 @@ def retrieve_documents(
             distance_threshold=distance_threshold,
             rrf_k=rrf_k,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
     elif selected_mode == "multi_query":
@@ -102,6 +112,8 @@ def retrieve_documents(
             distance_threshold=distance_threshold,
             rrf_k=rrf_k,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
     else:  # "query_expansion"
@@ -111,13 +123,14 @@ def retrieve_documents(
             distance_threshold=distance_threshold,
             rrf_k=rrf_k,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
         queries_used = [expanded] if expanded else []
 
     did_rerank = False
     if use_reranker and candidates:
-        # Always rerank against the original user query for highest precision.
         final_chunks = rerank_chunks(query=query, candidates=candidates, top_k=out_k)
         did_rerank = True
     else:

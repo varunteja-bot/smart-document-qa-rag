@@ -2,6 +2,23 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.8.0] - 2026-12-21 — Phase 8: Enterprise Features
+### Added
+- `backend/security/auth.py` — SQLite `UserStore` with `bcrypt` password hashing, username/email/password validation, and `itsdangerous` HMAC-SHA256 timed bearer tokens.
+- `backend/observability/logging_config.py` — structured JSON logging with `contextvars` `request_id` propagation and secret-field redaction.
+- `backend/services/cache.py` — thread-safe `TTLCache` for single-turn queries with per-user prefix invalidation on upload/delete.
+- Added `/auth/register`, `/auth/login`, and `/auth/me` endpoints in `backend/api/main.py` plus HTTP request tracing middleware (`X-Request-ID`, `X-Process-Time-Ms`).
+- Added `AUTH_SECRET_KEY`, `AUTH_TOKEN_TTL_SECONDS`, `USERS_DB_PATH`, `QUERY_CACHE_TTL_SECONDS`, `QUERY_CACHE_MAX_SIZE`, and `LOG_LEVEL` settings in `backend/config.py` and `.env.example`.
+
+### Changed
+- Enforced backend per-user `owner_id` ACL across `backend/database/chroma_client.py`, `backend/ingestion/chunking.py` & `processor.py` (per-user chunk ID namespacing & upload subdirectories), `backend/retrieval/` (`vector_search`, `keyword_search`, `hybrid_search`, `query_expansion`, `pipeline`), and `backend/services/rag_service.py`.
+- Protected `/documents`, `/documents/upload`, `/documents/{document_id}`, and `/query` with `HTTPBearer` (`401`) and cross-user ownership enforcement (`403`); added `limit`/`offset` pagination on `GET /documents` and `include_public` compatibility for legacy pre-auth chunks.
+- Updated `backend/api_client.py` and `app.py` with login/registration UI, Bearer token support, private vs. shared demo document badges, and pagination controls.
+- Pinned `bcrypt==5.0.0` and `itsdangerous==2.2.0` in `requirements.txt`; added `users.db`, `*.db`, and `logs/` to `.gitignore`.
+
+### Verified
+- Passed all 7 Phase 8 checks (`exit code 0`): `bcrypt` + token tamper protection, `401` on all protected endpoints, `/auth/register`/`/auth/me` + `X-Request-ID`, cross-user isolation & `403` enforcement even with colliding filenames, query cache speedup (`811.41 ms` -> `22.69 ms`), legacy public read compatibility with delete protection, pagination, and live ChromaDB untouched (82 chunks).
+
 ## [0.7.0] - 2026-12-21 — Phase 7: FastAPI Backend
 ### Added
 - Installed `fastapi==0.168.3` and pinned FastAPI stack (`fastapi`, `uvicorn`, `python-multipart`, `httpx`) in `requirements.txt`.

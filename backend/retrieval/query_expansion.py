@@ -110,6 +110,8 @@ def multi_query_search(
     distance_threshold: float | None = None,
     rrf_k: int | None = None,
     document_ids: Sequence[str] | None = None,
+    owner_id: str | None = None,
+    include_public: bool = False,
     collection: Collection | None = None,
     precomputed_queries: Sequence[str] | None = None,
 ) -> tuple[list[RetrievedChunk], list[str]]:
@@ -137,6 +139,8 @@ def multi_query_search(
             distance_threshold=distance_threshold,
             rrf_k=rrf_k,
             document_ids=document_ids,
+            owner_id=owner_id,
+            include_public=include_public,
             collection=collection,
         )
         if hits:
@@ -155,6 +159,8 @@ def expanded_query_search(
     distance_threshold: float | None = None,
     rrf_k: int | None = None,
     document_ids: Sequence[str] | None = None,
+    owner_id: str | None = None,
+    include_public: bool = False,
     collection: Collection | None = None,
     precomputed_expansion: str | None = None,
 ) -> tuple[list[RetrievedChunk], str]:
@@ -174,6 +180,8 @@ def expanded_query_search(
         distance_threshold=distance_threshold,
         rrf_k=rrf_k,
         document_ids=document_ids,
+        owner_id=owner_id,
+        include_public=include_public,
         collection=collection,
     )
     return results, expanded

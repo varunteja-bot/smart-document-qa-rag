@@ -7,6 +7,7 @@ and accidental exposure of secrets across the codebase.
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,6 +17,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load variables from .env without overriding already-set system env vars.
 load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+
+# Process-local fallback secret used only when AUTH_SECRET_KEY is not set in env.
+_EPHEMERAL_AUTH_SECRET = secrets.token_urlsafe(32)
 
 
 def _resolve_path(env_var: str, default_relative: str) -> Path:
@@ -92,6 +96,19 @@ TABULAR_ROWS_PER_CHUNK: int = _get_int("TABULAR_ROWS_PER_CHUNK", 15)
 
 # Optional FastAPI backend URL (e.g., http://127.0.0.1:8000)
 API_BASE_URL: str = os.getenv("API_BASE_URL", "").strip().rstrip("/")
+
+# Authentication, security, caching & observability (Phase 8)
+USERS_DB_PATH: Path = _resolve_path("USERS_DB_PATH", "users.db")
+AUTH_TOKEN_TTL_SECONDS: int = _get_int("AUTH_TOKEN_TTL_SECONDS", 86400)
+QUERY_CACHE_TTL_SECONDS: int = _get_int("QUERY_CACHE_TTL_SECONDS", 300)
+QUERY_CACHE_MAX_SIZE: int = _get_int("QUERY_CACHE_MAX_SIZE", 128)
+LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
+
+
+def get_auth_secret_key() -> str:
+    """Return AUTH_SECRET_KEY from env, or an ephemeral per-process secret."""
+    configured = os.getenv("AUTH_SECRET_KEY", "").strip()
+    return configured if configured else _EPHEMERAL_AUTH_SECRET
 
 
 def get_gemini_api_key() -> str | None:

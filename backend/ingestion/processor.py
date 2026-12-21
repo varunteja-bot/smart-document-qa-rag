@@ -1,9 +1,4 @@
-"""Single reusable document ingestion pipeline.
-
-Replaces the duplicated ingestion logic previously split between `app.py` and
-`ingestion.py`. Validates inputs, prevents duplicate uploads, cleans up stale
-chunks when replacing a document, and persists embeddings to ChromaDB.
-"""
+"""Single reusable document ingestion pipeline with owner-scoped isolation."""
 
 from __future__ import annotations
 
@@ -47,6 +42,7 @@ def ingest_file(
     file_path: str | Path,
     document_id: str | None = None,
     replace: bool = False,
+    owner_id: str | None = None,
     collection: Collection | None = None,
 ) -> IngestResult:
     """Extract, chunk, embed, and store a document file in ChromaDB."""
@@ -72,7 +68,7 @@ def ingest_file(
     content_hash = compute_file_hash(path)
     col = collection or get_collection()
 
-    existing_ids = get_document_chunk_ids(doc_id, collection=col)
+    existing_ids = get_document_chunk_ids(doc_id, owner_id=owner_id, collection=col)
     if existing_ids and not replace:
         return IngestResult(
             document_id=doc_id,
@@ -83,12 +79,14 @@ def ingest_file(
         )
 
     if not replace:
-        hash_match = find_document_by_hash(content_hash, collection=col)
+        hash_match = find_document_by_hash(content_hash, owner_id=owner_id, collection=col)
         if hash_match:
             return IngestResult(
                 document_id=hash_match,
                 status="skipped_duplicate",
-                chunk_count=len(get_document_chunk_ids(hash_match, collection=col)),
+                chunk_count=len(
+                    get_document_chunk_ids(hash_match, owner_id=owner_id, collection=col)
+                ),
                 message=f"Identical content already indexed as '{hash_match}'.",
                 content_hash=content_hash,
             )
@@ -108,6 +106,7 @@ def ingest_file(
         document_id=doc_id,
         source=_relative_source(path),
         content_hash=content_hash,
+        owner_id=owner_id,
     )
     if not chunks:
         return IngestResult(
@@ -120,7 +119,6 @@ def ingest_file(
 
     embeddings = embed_texts([chunk.text for chunk in chunks])
 
-    # Remove old chunks first when replacing so stale trailing IDs cannot linger.
     if existing_ids and replace:
         col.delete(ids=existing_ids)
 
@@ -145,9 +143,10 @@ def save_and_ingest_upload(
     filename: str,
     data_bytes: bytes,
     replace: bool = False,
+    owner_id: str | None = None,
     collection: Collection | None = None,
 ) -> IngestResult:
-    """Safely save uploaded bytes into DATA_DIR and run the ingestion pipeline."""
+    """Safely save uploaded bytes into DATA_DIR (per-user subdir if owner_id) and ingest."""
     safe_name = sanitize_filename(filename)
     _validate_extension(safe_name)
 
@@ -166,8 +165,7 @@ def save_and_ingest_upload(
     col = collection or get_collection()
     content_hash = compute_bytes_hash(data_bytes)
 
-    # Check duplicates before writing to disk.
-    existing_ids = get_document_chunk_ids(safe_name, collection=col)
+    existing_ids = get_document_chunk_ids(safe_name, owner_id=owner_id, collection=col)
     if existing_ids and not replace:
         return IngestResult(
             document_id=safe_name,
@@ -177,19 +175,26 @@ def save_and_ingest_upload(
             content_hash=content_hash,
         )
     if not replace:
-        hash_match = find_document_by_hash(content_hash, collection=col)
+        hash_match = find_document_by_hash(content_hash, owner_id=owner_id, collection=col)
         if hash_match:
             return IngestResult(
                 document_id=hash_match,
                 status="skipped_duplicate",
-                chunk_count=len(get_document_chunk_ids(hash_match, collection=col)),
+                chunk_count=len(
+                    get_document_chunk_ids(hash_match, owner_id=owner_id, collection=col)
+                ),
                 message=f"Identical content already indexed as '{hash_match}'.",
                 content_hash=content_hash,
             )
 
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    destination = (config.DATA_DIR / safe_name).resolve()
-    if destination.parent != config.DATA_DIR.resolve():
+    target_dir = (
+        (config.DATA_DIR / Path(owner_id).name).resolve()
+        if owner_id
+        else config.DATA_DIR.resolve()
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    destination = (target_dir / safe_name).resolve()
+    if destination.parent != target_dir:
         raise ValueError("Invalid upload path.")
 
     destination.write_bytes(data_bytes)
@@ -198,10 +203,10 @@ def save_and_ingest_upload(
             destination,
             document_id=safe_name,
             replace=replace,
+            owner_id=owner_id,
             collection=col,
         )
     except Exception:
-        # Clean up newly written file only if it wasn't replacing an existing one.
         if not existing_ids and destination.is_file():
             destination.unlink()
         raise

@@ -244,6 +244,7 @@ def chunk_units(
     content_hash: str = "",
     chunk_size: int | None = None,
     overlap_sentences: int | None = None,
+    owner_id: str | None = None,
 ) -> list[DocumentChunk]:
     """Chunk extracted document units into ChromaDB-ready `DocumentChunk` objects."""
     if not units:
@@ -271,7 +272,12 @@ def chunk_units(
         cleaned = text.strip()
         if not cleaned:
             return
-        chunk_id = f"{document_id}_{chunk_index}"
+        # Namespace chunk_id by owner_id when present so users never collide on filenames.
+        chunk_id = (
+            f"{owner_id}__{document_id}_{chunk_index}"
+            if owner_id
+            else f"{document_id}_{chunk_index}"
+        )
         metadata: dict[str, Any] = {
             "document_id": document_id,
             "source": source,
@@ -281,6 +287,8 @@ def chunk_units(
             "chunk_index": chunk_index,
             "file_type": unit_file_type,
         }
+        if owner_id:
+            metadata["owner_id"] = owner_id
         if content_hash:
             metadata["content_hash"] = content_hash
         if extra:

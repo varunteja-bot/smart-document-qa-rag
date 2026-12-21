@@ -48,6 +48,7 @@ class DocumentInfo:
     source: str = ""
     file_type: str = "pdf"
     content_hash: str = ""
+    owner_id: str | None = None
 
 
 @dataclass(frozen=True)

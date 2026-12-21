@@ -45,9 +45,9 @@
 - [x] Connect Streamlit frontend to FastAPI after independent API testing
 
 ## Phase 8 — Enterprise Features
-- [ ] User registration/login (bcrypt + token/session management)
-- [ ] Backend per-user document access control
-- [ ] Structured logging, request tracing, rate/size limits, caching, pagination
+- [x] User registration/login (bcrypt + token/session management)
+- [x] Backend per-user document access control
+- [x] Structured logging, request tracing, rate/size limits, caching, pagination
 
 ## Phase 9 — Testing & Deployment
 - [ ] Add `pytest` suite (unit, integration, API, security, edge cases)

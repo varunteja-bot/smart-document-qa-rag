@@ -1,15 +1,19 @@
-"""Improved BM25 keyword retrieval with technical-term tokenization and doc filtering."""
+"""Improved BM25 keyword retrieval with technical-term tokenization and ACL filtering."""
 
 from __future__ import annotations
 
 import re
-from typing import Sequence
+from typing import Any, Sequence
 
 from chromadb.api.models.Collection import Collection
 from rank_bm25 import BM25Okapi
 
 from backend import config
-from backend.database.chroma_client import build_where_filter, get_collection
+from backend.database.chroma_client import (
+    build_where_filter,
+    get_collection,
+    is_chunk_accessible,
+)
 from backend.models import RetrievedChunk
 
 # Preserves acronyms, hyphenated terms, dotted names, and tokens like c++, c#, f1, l2.
@@ -26,11 +30,7 @@ _STOPWORDS: frozenset[str] = frozenset(
 
 
 def tokenize_text(text: str, remove_stopwords: bool = True) -> list[str]:
-    """Lowercase and tokenize text while keeping technical terms intact.
-
-    Example:
-        "What is C++ & TF-IDF in BM25?" -> ["c++", "tf-idf", "bm25"]
-    """
+    """Lowercase and tokenize text while keeping technical terms intact."""
     if not text:
         return []
     tokens = [tok.strip(".") for tok in _TOKEN_RE.findall(text.lower())]
@@ -38,7 +38,6 @@ def tokenize_text(text: str, remove_stopwords: bool = True) -> list[str]:
     if not remove_stopwords:
         return tokens
     filtered = [tok for tok in tokens if tok not in _STOPWORDS]
-    # Keep original tokens if query consisted exclusively of stopwords.
     return filtered if filtered else tokens
 
 
@@ -46,10 +45,12 @@ def bm25_search(
     query: str,
     top_k: int | None = None,
     document_ids: Sequence[str] | None = None,
+    owner_id: str | None = None,
+    include_public: bool = False,
     collection: Collection | None = None,
     include_zero_scores: bool = False,
 ) -> list[RetrievedChunk]:
-    """Retrieve keyword-matched chunks using BM25Okapi scoped to `document_ids`."""
+    """Retrieve keyword-matched chunks using BM25Okapi scoped to authorized docs."""
     query_tokens = tokenize_text(query)
     if not query_tokens:
         return []
@@ -59,24 +60,34 @@ def bm25_search(
         return []
 
     col = collection or get_collection()
-    where = build_where_filter(document_ids)
-    get_kwargs = {"include": ["documents", "metadatas"]}
+    where_owner = owner_id if (owner_id is not None and not include_public) else None
+    where = build_where_filter(document_ids, owner_id=where_owner)
+    get_kwargs: dict[str, Any] = {"include": ["documents", "metadatas"]}
     if where is not None:
         get_kwargs["where"] = where
 
     data = col.get(**get_kwargs)
-    ids = data.get("ids") or []
-    documents = data.get("documents") or []
-    metadatas = data.get("metadatas") or []
+    raw_ids = data.get("ids") or []
+    raw_docs = data.get("documents") or []
+    raw_metas = data.get("metadatas") or []
+
+    # Enforce backend ACL before scoring so unauthorized chunks never enter BM25 IDF stats.
+    ids: list[str] = []
+    documents: list[str] = []
+    metadatas: list[dict[str, Any]] = []
+    for cid, doc, meta in zip(raw_ids, raw_docs, raw_metas):
+        if is_chunk_accessible(meta, owner_id=owner_id, include_public=include_public):
+            ids.append(str(cid))
+            documents.append(doc or "")
+            metadatas.append(dict(meta) if meta else {})
 
     if not ids:
         return []
 
-    corpus_tokens = [tokenize_text(doc or "") for doc in documents]
+    corpus_tokens = [tokenize_text(doc) for doc in documents]
     bm25 = BM25Okapi(corpus_tokens)
     scores = bm25.get_scores(query_tokens)
 
-    # Sort descending by BM25 score, breaking ties deterministically by chunk_id.
     ranked_indices = sorted(
         range(len(scores)),
         key=lambda i: (float(scores[i]), -i),
@@ -88,13 +99,13 @@ def bm25_search(
         score = float(scores[idx])
         if not include_zero_scores and score <= 0.0:
             break
-        chunk_id = str(ids[idx])
-        meta = dict(metadatas[idx]) if metadatas[idx] else {}
+        chunk_id = ids[idx]
+        meta = metadatas[idx]
         meta.setdefault("chunk_id", chunk_id)
         results.append(
             RetrievedChunk(
                 chunk_id=chunk_id,
-                text=documents[idx] or "",
+                text=documents[idx],
                 metadata=meta,
                 bm25_score=score,
             )

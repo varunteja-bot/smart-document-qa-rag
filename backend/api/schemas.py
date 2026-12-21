@@ -16,6 +16,31 @@ RetrievalModeLiteral = Literal[
 ]
 
 
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32)
+    email: str = Field(..., min_length=5, max_length=120)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    username_or_email: str = Field(..., min_length=3, max_length=120)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class UserProfile(BaseModel):
+    user_id: str
+    username: str
+    email: str
+    created_at: str
+
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in_seconds: int
+    user: UserProfile
+
+
 class HealthResponse(BaseModel):
     status: str
     chroma_connected: bool
@@ -34,10 +59,13 @@ class DocumentItem(BaseModel):
     source: str = ""
     file_type: str = "pdf"
     content_hash: str = ""
+    owner_id: str | None = None
 
 
 class DocumentListResponse(BaseModel):
     total: int
+    limit: int
+    offset: int
     documents: list[DocumentItem]
 
 
@@ -64,7 +92,11 @@ class QueryRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
     document_ids: list[str] | None = Field(
         default=None,
-        description="Optional list of document IDs to restrict retrieval. Omit or pass null to search all.",
+        description="Optional list of document IDs to restrict retrieval. Omit or pass null to search all authorized documents.",
+    )
+    include_public: bool = Field(
+        default=False,
+        description="Include legacy pre-auth documents that have no owner_id.",
     )
     mode: RetrievalModeLiteral = Field(default="hybrid_rrf")
     top_k: int = Field(default=5, ge=1, le=25)
@@ -104,6 +136,7 @@ class QueryResponse(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     total_tokens: int | None = None
+    cached: bool = False
     citations: list[SourceCitation]
 
 
