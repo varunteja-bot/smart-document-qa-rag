@@ -1,1344 +1,234 @@
-import os
+"""Streamlit frontend for the Smart Document Q&A RAG System.
 
-import re
+Uses the modular `backend` package as the single source of truth for ingestion,
+ChromaDB storage, retrieval, reranking, query rewriting, and answer generation.
+"""
 
-
+from __future__ import annotations
 
 import streamlit as st
 
-import chromadb
-
-
-
-
-
-from pypdf import PdfReader
-
-from sentence_transformers import SentenceTransformer
-
-
-
-from llm import generate_answer, rewrite_query
-
-from reranker import rerank
-
-
-
+from backend import config
+from backend.database.chroma_client import delete_document, list_documents
+from backend.database.embeddings import get_embedding_model
+from backend.generation.llm import LLMServiceError, generate_answer
+from backend.generation.query_rewriting import rewrite_query
+from backend.ingestion.processor import save_and_ingest_upload
+from backend.retrieval.reranking import get_reranker_model, rerank_chunks
+from backend.retrieval.vector_search import vector_search
 
 
 # ==================================================
-
-# 1. PAGE CONFIGURATION
-
+# 1. PAGE CONFIGURATION & TITLE
 # ==================================================
-
-
 
 st.set_page_config(
-
     page_title="Smart Document Q&A",
-
     page_icon="📚",
-
-    layout="centered"
-
+    layout="centered",
 )
-
-
-
-
-
-# ==================================================
-
-# 2. TITLE
-
-# ==================================================
-
-
 
 st.title("📚 Smart Document Q&A")
-
-
-
-st.write(
-
-    "Ask questions about the documents stored in the RAG system."
-
-)
-
-
-
+st.write("Upload documents and ask grounded questions with source citations.")
 
 
 # ==================================================
-
-# 3. SESSION STATE
-
+# 2. SESSION STATE & MODEL CACHING
 # ==================================================
-
-
 
 if "chat_history" not in st.session_state:
-
     st.session_state.chat_history = []
 
-
-
 if "deleted_documents" not in st.session_state:
-
     st.session_state.deleted_documents = set()
 
 
-
-
-
-# ==================================================
-
-# 4. LOAD EMBEDDING MODEL
-
-# ==================================================
-
+@st.cache_resource
+def _warm_embedding_model():
+    return get_embedding_model()
 
 
 @st.cache_resource
-
-def load_embedding_model():
-
-
-
-    return SentenceTransformer(
-
-        "all-MiniLM-L6-v2"
-
-    )
+def _warm_reranker_model():
+    return get_reranker_model()
 
 
-
-
-
-model = load_embedding_model()
-
-
-
+# Ensure embedding model is cached once per Streamlit server process.
+_warm_embedding_model()
 
 
 # ==================================================
-
-# 5. CONNECT TO CHROMADB
-
+# 3. DOCUMENT UPLOAD
 # ==================================================
 
-
-
-chroma_client = chromadb.PersistentClient(
-
-    path="chroma_db"
-
-)
-
-collection = chroma_client.get_or_create_collection(
-
-    name="documents"
-
-)
-
-
-
-
-
-# ==================================================
-
-# 6. PDF PROCESSING FUNCTION
-
-# ==================================================
-
-
-
-def process_pdf(uploaded_file):
-
-    os.makedirs("data", exist_ok=True)
-
-    pdf_path = os.path.join("data", uploaded_file.name)
-
-    with open(pdf_path, "wb") as file:
-        file.write(uploaded_file.getbuffer())
-
-    reader = PdfReader(pdf_path)
-
-    pages = []
-
-    for page_number, page in enumerate(reader.pages, start=1):
-        text = page.extract_text()
-
-        if text:
-            pages.append({
-                "page": page_number,
-                "text": text
-            })
-
-    full_text = "\n".join(page["text"] for page in pages)
-
-    numbered_sections = re.split(r'(?=\d+\.\s)', full_text)
-
-    if len(numbered_sections) > 1:
-        sections = numbered_sections
-    else:
-        sections = [full_text]
-
-    chunks = []
-    metadata = []
-    chunk_size = 500
-
-    full_position = 0
-
-    for section in sections:
-        section = section.strip()
-
-        if not section:
-            continue
-
-        section_title = section.split("\n")[0]
-
-        section_start = full_text.find(section, full_position)
-        section_end = section_start + len(section)
-        full_position = section_end
-
-        section_pages = []
-        page_position = 0
-
-        for page in pages:
-            page_start = page_position
-            page_end = page_start + len(page["text"])
-
-            if section_start < page_end and section_end > page_start:
-                section_pages.append(page["page"])
-
-            page_position = page_end + 1
-
-        page_number = section_pages[0] if section_pages else 1
-
-        if len(section) <= chunk_size:
-            chunks.append(section)
-            metadata.append({
-                "document_id": uploaded_file.name,
-                "source": pdf_path,
-                "section": section_title,
-                "page": page_number
-            })
-
-        else:
-            sentences = re.split(r'(?<=[.!?])\s+', section)
-            current_chunk = []
-            current_length = 0
-            overlap_sentences = 1
-
-            for sentence in sentences:
-                if current_length + len(sentence) <= chunk_size:
-                    current_chunk.append(sentence)
-                    current_length += len(sentence)
-                else:
-                    if current_chunk:
-                        chunks.append(" ".join(current_chunk))
-                        metadata.append({
-                            "document_id": uploaded_file.name,
-                            "source": pdf_path,
-                            "section": section_title,
-                            "page": page_number
-                        })
-
-                    current_chunk = current_chunk[-overlap_sentences:]
-                    current_length = sum(len(s) for s in current_chunk)
-                    current_chunk.append(sentence)
-                    current_length += len(sentence)
-
-            if current_chunk:
-                chunks.append(" ".join(current_chunk))
-                metadata.append({
-                    "document_id": uploaded_file.name,
-                    "source": pdf_path,
-                    "section": section_title,
-                    "page": page_number
-                })
-
-    if not chunks:
-        return 0
-
-    embeddings = model.encode(chunks)
-
-    ids = [
-        f"{uploaded_file.name}_{i}"
-        for i in range(len(chunks))
-    ]
-
-    collection.upsert(
-        ids=ids,
-        documents=chunks,
-        embeddings=embeddings.tolist(),
-        metadatas=metadata
-    )
-
-    return len(chunks)
-
-
-# ==================================================
-
-# 7. PDF UPLOAD
-
-# ==================================================
-
-
+allowed_types = [ext.lstrip(".") for ext in config.SUPPORTED_EXTENSIONS]
 
 uploaded_files = st.file_uploader(
-
-    "📤 Upload PDFs",
-
-    type=["pdf"],
-
-    accept_multiple_files=True
-
+    "📤 Upload PDF documents",
+    type=allowed_types,
+    accept_multiple_files=True,
+    help=f"Supported formats: {', '.join(allowed_types).upper()} (max {config.MAX_UPLOAD_MB} MB each).",
 )
 
-
-
-
-
-# ==================================================
-
-# 8. REMOVE DELETED DOCUMENTS FROM MEMORY
-
-# ==================================================
-
-
-
-current_upload_names = set()
-
-
+# Clear deletion markers once a file is removed from the uploader widget.
+current_upload_names = {f.name for f in uploaded_files} if uploaded_files else set()
+st.session_state.deleted_documents = {
+    name for name in st.session_state.deleted_documents if name in current_upload_names
+}
 
 if uploaded_files:
-
-
-
-    current_upload_names = {
-
-        uploaded_file.name
-
-        for uploaded_file in uploaded_files
-
-    }
-
-
-
-
-
-for document in list(
-
-    st.session_state.deleted_documents
-
-):
-
-
-
-    if document not in current_upload_names:
-
-
-
-        st.session_state.deleted_documents.remove(
-
-            document
-
-        )
-
-
-
-
-
-# ==================================================
-
-# 9. PROCESS UPLOADED PDFs
-
-# ==================================================
-
-
-
-if uploaded_files:
-
-
-
     for uploaded_file in uploaded_files:
-
-
-
         document_name = uploaded_file.name
 
-
-
-        # ------------------------------------------
-
-        # If user just deleted this document,
-
-        # don't automatically add it back.
-
-        # ------------------------------------------
-
-
-
-        if (
-
-            document_name
-
-            in st.session_state.deleted_documents
-
-        ):
-
-
-
+        # Prevent immediately re-ingesting a file the user just deleted.
+        if document_name in st.session_state.deleted_documents:
             continue
 
-
-
-        # ------------------------------------------
-
-        # Check ChromaDB
-
-        # ------------------------------------------
-
-
-
-        existing_document = collection.get(
-
-            where={
-
-                "document_id": document_name
-
-            }
-
-        )
-
-
-
-        # ------------------------------------------
-
-        # If already stored, don't process again.
-
-        # ------------------------------------------
-
-
-
-        if existing_document["ids"]:
-
-
-
+        try:
+            with st.spinner(f"Processing {document_name}..."):
+                result = save_and_ingest_upload(
+                    filename=document_name,
+                    data_bytes=uploaded_file.getvalue(),
+                )
+        except Exception as exc:
+            st.error(f"Failed to process `{document_name}`: {exc}")
             continue
 
-
-
-        # ------------------------------------------
-
-        # New document
-
-        # ------------------------------------------
-
-
-
-        with st.spinner(
-
-            f"Processing {document_name}..."
-
-        ):
-
-
-
-            number_of_chunks = process_pdf(
-
-                uploaded_file
-
-            )
-
-
-
-        st.success(
-
-            f"✅ {document_name} "
-
-            f"processed successfully!"
-
-        )
-
-
-
-        st.info(
-
-            f"🗂️ {number_of_chunks} "
-
-            f"chunks stored in ChromaDB."
-
-        )
-
-
-
+        if result.status in {"ingested", "replaced"}:
+            st.success(f"✅ {result.message}")
+        elif result.status == "empty":
+            st.warning(f"⚠️ {result.message}")
+        # "skipped_duplicate" is expected on Streamlit reruns while the file stays selected.
 
 
 # ==================================================
-
-# 10. DISPLAY UPLOADED DOCUMENTS
-
+# 4. STORED DOCUMENTS MANAGEMENT
 # ==================================================
 
+st.header("📚 Uploaded Documents")
 
+stored_documents = list_documents()
 
-st.header(
-
-    "📚 Uploaded Documents"
-
-)
-
-
-
-all_data = collection.get()
-
-
-
-documents = set()
-
-
-
-for metadata in all_data["metadatas"]:
-
-
-
-    if (
-
-        metadata
-
-        and "document_id" in metadata
-
-    ):
-
-
-
-        documents.add(
-
-            metadata["document_id"]
-
-        )
-
-
-
-
-
-if documents:
-
-
-
-    for document in sorted(
-
-        documents
-
-    ):
-
-
-
-        col1, col2 = st.columns(
-
-            [4, 1]
-
-        )
-
-
-
+if stored_documents:
+    for doc in stored_documents:
+        col1, col2 = st.columns([4, 1])
         with col1:
-
-
-
-            st.write(
-
-                f"📄 {document}"
-
-            )
-
-
-
+            st.write(f"📄 **{doc.document_id}** — {doc.chunk_count} chunks")
         with col2:
-
-
-
-            if st.button(
-
-                "🗑️ Delete",
-
-                key=f"delete_{document}"
-
-            ):
-
-
-
-                # ----------------------------------
-
-                # Find only this document's chunks
-
-                # ----------------------------------
-
-
-
-                document_data = collection.get(
-
-                    where={
-
-                        "document_id": document
-
-                    }
-
-                )
-
-
-
-                chunk_ids = (
-
-                    document_data["ids"]
-
-                )
-
-
-
-                # ----------------------------------
-
-                # Delete only these chunks
-
-                # ----------------------------------
-
-
-
-                if chunk_ids:
-
-
-
-                    collection.delete(
-
-                        ids=chunk_ids
-
-                    )
-
-
-
-                # ----------------------------------
-
-                # Delete local PDF
-
-                # ----------------------------------
-
-
-
-                pdf_path = os.path.join(
-
-                    "data",
-
-                    document
-
-                )
-
-
-
-                if os.path.exists(
-
-                    pdf_path
-
-                ):
-
-
-
-                    os.remove(
-
-                        pdf_path
-
-                    )
-
-
-
-                # ----------------------------------
-
-                # Remember that the user deleted it
-
-                # ----------------------------------
-
-
-
-                st.session_state.deleted_documents.add(
-
-                    document
-
-                )
-
-
-
-                st.success(
-
-                    f"Deleted {document}"
-
-                )
-
-
-
-                st.rerun()
-
-
-
+            if st.button("🗑️ Delete", key=f"delete_{doc.document_id}"):
+                try:
+                    removed = delete_document(doc.document_id, delete_file=True)
+                    st.session_state.deleted_documents.add(doc.document_id)
+                    st.success(f"Deleted {doc.document_id} ({removed} chunks).")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not delete `{doc.document_id}`: {exc}")
 else:
+    st.info("No documents uploaded yet.")
 
 
+# ==================================================
+# 5. DOCUMENT SELECTION & QUESTION INPUT
+# ==================================================
 
-    st.write(
+available_doc_ids = [doc.document_id for doc in stored_documents]
 
-        "No documents uploaded yet."
-
+selected_documents: list[str] = []
+if available_doc_ids:
+    selected_documents = st.multiselect(
+        "📄 Select document(s) to search",
+        options=available_doc_ids,
+        default=available_doc_ids,
     )
 
-
-
-
-
-# ==================================================
-# 11. DOCUMENT SELECTOR
-# ==================================================
-
-if documents:
-
-    selected_document = st.selectbox(
-        "📄 Select document to search",
-        sorted(documents)
-    )
-
-else:
-
-    selected_document = None
+st.header("Ask a question")
+query = st.text_input("Enter your question")
 
 
 # ==================================================
-
-# 12. QUESTION INPUT
-
+# 6. RETRIEVE, RERANK & GENERATE ANSWER
 # ==================================================
-
-
-
-st.header(
-
-    "Ask a question:"
-
-)
-
-
-
-query = st.text_input(
-
-    "Enter your question"
-
-)
-
-
-
-
-
-# ==================================================
-
-# 13. ASK BUTTON
-
-# ==================================================
-
-
 
 if st.button("Ask"):
-
-
-
-    if selected_document is None:
-
-        st.warning(
-            "Please upload and select a document first."
-        )
-
-
-
+    if not available_doc_ids:
+        st.warning("Please upload a document first.")
+    elif not selected_documents:
+        st.warning("Please select at least one document to search.")
     elif not query.strip():
-
-
-
-        st.warning(
-
-            "Please enter a question."
-
-        )
-
-
-
+        st.warning("Please enter a question.")
     else:
+        # Skip LLM rewriting automatically when chat history is empty.
+        rewritten_query = rewrite_query(query, st.session_state.chat_history)
 
-
-
-        # ==========================================
-
-        # REWRITE QUERY
-
-        # ==========================================
-
-
-
-        rewritten_query = rewrite_query(
-
-            query,
-
-            st.session_state.chat_history
-
+        candidates = vector_search(
+            query=rewritten_query,
+            top_k=config.DEFAULT_TOP_K,
+            distance_threshold=config.DISTANCE_THRESHOLD,
+            document_ids=selected_documents,
         )
 
-
-
-        # ==========================================
-
-        # CREATE QUERY EMBEDDING
-
-        # ==========================================
-
-
-
-        query_embedding = model.encode(
-
-            rewritten_query
-
-        )
-
-
-
-        # ==========================================
-
-        # SEARCH CHROMADB
-
-        # ==========================================
-
-
-
-        results = collection.query(
-
-
-
-            query_embeddings=[
-
-                query_embedding.tolist()
-
-            ],
-
-
-
-            # Retrieve 5 candidates
-            # only from the selected document
-            # for reranking
-            n_results=5,
-
-            where={
-                "document_id": selected_document
-            }
-
-
-
-        )
-
-
-
-        # ==========================================
-
-        # EXTRACT RESULTS
-
-        # ==========================================
-
-
-
-        retrieved_chunks = (
-
-            results["documents"][0]
-
-        )
-
-
-
-        retrieved_metadata = (
-
-            results["metadatas"][0]
-
-        )
-
-
-
-        retrieved_distances = (
-
-            results["distances"][0]
-
-        )
-
-
-
-        # ==========================================
-
-        # DISTANCE THRESHOLD
-
-        # ==========================================
-
-
-
-        distance_threshold = 1.5
-
-
-
-        filtered_results = []
-
-
-
-        for i in range(
-
-            len(retrieved_chunks)
-
-        ):
-
-
-
-            distance = (
-
-                retrieved_distances[i]
-
-            )
-
-
-
-            if (
-
-                distance
-
-                <= distance_threshold
-
-            ):
-
-
-
-                filtered_results.append({
-
-
-
-                    "chunk":
-
-                        retrieved_chunks[i],
-
-
-
-                    "metadata":
-
-                        retrieved_metadata[i],
-
-
-
-                    "distance":
-
-                        distance
-
-
-
-                })
-
-
-
-        # ==========================================
-
-        # NO RELEVANT INFORMATION
-
-        # ==========================================
-
-
-
-        if not filtered_results:
-
-
-
-            st.warning(
-
-                "No relevant information "
-
-                "found in the documents."
-
-            )
-
-
-
+        if not candidates:
+            st.warning("No relevant information found in the selected documents.")
         else:
-
-
-
-            # ======================================
-
-            # PREPARE CHUNKS FOR RERANKING
-
-            # ======================================
-
-
-
-            chunks_for_reranking = [
-
-                result["chunk"]
-
-                for result in filtered_results
-
-            ]
-
-
-
-            # ======================================
-
-            # RERANK
-
-            # ======================================
-
-
-
-            ranked_results = rerank(
-
-                rewritten_query,
-
-                chunks_for_reranking
-
+            _warm_reranker_model()
+            final_results = rerank_chunks(
+                query=rewritten_query,
+                candidates=candidates,
+                top_k=config.DEFAULT_FINAL_K,
             )
 
-
-
-            # ======================================
-
-            # KEEP BEST 3
-
-            # ======================================
-
-
-
-            ranked_results = ranked_results[:3]
-
-
-
-            # ======================================
-
-            # MATCH RERANKED CHUNKS BACK TO
-
-            # THEIR ORIGINAL METADATA
-
-            # ======================================
-
-
-
-            final_results = []
-
-
-
-            for rerank_score, chunk in ranked_results:
-
-
-
-                for result in filtered_results:
-
-
-
-                    if result["chunk"] == chunk:
-
-
-
-                        final_results.append({
-
-
-
-                            "chunk": chunk,
-
-
-
-                            "metadata":
-
-                                result["metadata"],
-
-
-
-                            "distance":
-
-                                result["distance"],
-
-
-
-                            "rerank_score":
-
-                                rerank_score
-
-
-
-                        })
-
-
-
-                        break
-
-
-
-            # ======================================
-
-            # PREPARE CONTEXT FOR GEMINI
-
-            # ======================================
-
-
-
-            reranked_chunks = [
-
-                result["chunk"]
-
-                for result in final_results
-
-            ]
-
-
-
-            context = "\n\n".join(
-
-                reranked_chunks
-
-            )
-
-
-
-            # ======================================
-
-            # GENERATE ANSWER
-
-            # ======================================
-
-
-
-            with st.spinner(
-
-                "Thinking..."
-
-            ):
-
-
-
-                answer = generate_answer(
-
-                    query,
-
-                    context,
-
-                    st.session_state.chat_history
-
+            context = "\n\n".join(item.text for item in final_results)
+
+            try:
+                with st.spinner("Thinking..."):
+                    answer = generate_answer(
+                        question=query,
+                        context=context,
+                        chat_history=st.session_state.chat_history,
+                    )
+            except (LLMServiceError, ConnectionError) as exc:
+                st.error(f"Could not generate an answer: {exc}")
+                answer = None
+
+            if answer is not None:
+                st.session_state.chat_history.append(
+                    {"question": query, "answer": answer}
                 )
 
-
-
-            # ======================================
-
-            # SAVE CHAT HISTORY
-
-            # ======================================
-
-
-
-            st.session_state.chat_history.append({
-
-
-
-                "question": query,
-
-
-
-                "answer": answer
-
-
-
-            })
-
-
-
-            # ======================================
-
-            # DISPLAY ANSWER
-
-            # ======================================
-
-
-
-            st.header(
-
-                "💡 Answer"
-
-            )
-
-
-
-            st.write(
-
-                answer
-
-            )
-
-
-
-            # ======================================
-
-            # DISPLAY SOURCES
-
-            # ======================================
-
-
-
-            st.header(
-
-                "📚 Sources"
-
-            )
-
-
-
-            for i, result in enumerate(
-
-                final_results
-
-            ):
-
-
-
-                with st.expander(
-
-                    f"Source {i + 1}"
-
-                ):
-
-
-
-                    st.write(
-
-                        f"\*\*File:\*\* "
-
-                        f"{result['metadata']['source']}"
-
-                    )
-
-
-
-                    st.write(
-
-                        f"\*\*Section:\*\* "
-
-                        f"{result['metadata']['section']}"
-
-                    )
-
-
-
-                    st.write(
-
-                        f"\*\*Page:\*\* "
-
-                        f"{result['metadata']['page']}"
-
-                    )
-
-
-
-                    st.write(
-
-                        f"\*\*ChromaDB Distance:\*\* "
-
-                        f"{result['distance']:.4f}"
-
-                    )
-
-
-
-                    st.write(
-
-                        f"\*\*Reranker Score:\*\* "
-
-                        f"{result['rerank_score']:.4f}"
-
-                    )
-
-
-
-                    st.write(
-
-                        result["chunk"]
-
-                    )
-
-
-
+                st.header("💡 Answer")
+                if rewritten_query.lower() != query.strip().lower():
+                    st.caption(f"Search query used: *{rewritten_query}*")
+                st.write(answer)
+
+                st.header("📚 Sources")
+                for i, item in enumerate(final_results, start=1):
+                    meta = item.metadata
+                    doc_label = meta.get("document_id", "Unknown")
+                    page_label = meta.get("page", "?")
+                    with st.expander(f"Source {i} — {doc_label} (Page {page_label})"):
+                        st.write(f"**Document:** {doc_label}")
+                        st.write(f"**File:** {meta.get('source', 'N/A')}")
+                        st.write(f"**Section:** {meta.get('section', 'N/A')}")
+                        st.write(f"**Page:** {page_label}")
+                        st.write(f"**Chunk ID:** `{item.chunk_id}`")
+                        if item.distance is not None:
+                            st.write(f"**ChromaDB Distance:** {item.distance:.4f}")
+                        if item.rerank_score is not None:
+                            st.write(f"**Reranker Score:** {item.rerank_score:.4f}")
+                        st.write(item.text)
 
 
 # ==================================================
-
-# 14. CHAT HISTORY
-
+# 7. CHAT HISTORY
 # ==================================================
-
-
 
 if st.session_state.chat_history:
-
-
-
-    st.header(
-
-        "💬 Chat History"
-
-    )
-
-
-
+    st.header("💬 Chat History")
     for chat in st.session_state.chat_history:
-
-
-
-        st.write(
-
-            f"\*\*You:\*\* {chat['question']}"
-
-        )
-
-
-
-        st.write(
-
-            f"\*\*AI:\*\* {chat['answer']}"
-
-        )
-
-
-
+        st.write(f"**You:** {chat['question']}")
+        st.write(f"**AI:** {chat['answer']}")
         st.divider()
 
-
-
-
-
-# ==================================================
-
-# 15. CLEAR CHAT
-
-# ==================================================
-
-
-
-if st.session_state.chat_history:
-
-
-
-    if st.button(
-
-        "🗑️ Clear Chat History"
-
-    ):
-
-
-
+    if st.button("🗑️ Clear Chat History"):
         st.session_state.chat_history = []
-
-
-
         st.rerun()

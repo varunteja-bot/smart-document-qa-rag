@@ -1,0 +1,79 @@
+"""Centralized configuration loaded from environment variables.
+
+Using a single config module prevents hardcoded paths, duplicated model names,
+and accidental exposure of secrets across the codebase.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Resolve paths relative to the project root so scripts work from any CWD.
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load variables from .env without overriding already-set system env vars.
+load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+
+
+def _resolve_path(env_var: str, default_relative: str) -> Path:
+    raw = os.getenv(env_var, default_relative).strip()
+    path = Path(raw)
+    return path if path.is_absolute() else (BASE_DIR / path).resolve()
+
+
+def _get_int(env_var: str, default: int) -> int:
+    raw = os.getenv(env_var)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _get_float(env_var: str, default: float) -> float:
+    raw = os.getenv(env_var)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+# Storage paths
+CHROMA_DB_DIR: Path = _resolve_path("CHROMA_DB_DIR", "chroma_db")
+CHROMA_COLLECTION: str = os.getenv("CHROMA_COLLECTION", "documents").strip() or "documents"
+DATA_DIR: Path = _resolve_path("DATA_DIR", "data")
+
+# Model identifiers (preserve embedding model for existing 384-d ChromaDB vectors!)
+EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2").strip()
+RERANKER_MODEL: str = (
+    os.getenv("RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2").strip()
+)
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+
+# Retrieval & chunking defaults
+DEFAULT_TOP_K: int = _get_int("DEFAULT_TOP_K", 5)
+DEFAULT_FINAL_K: int = _get_int("DEFAULT_FINAL_K", 3)
+DISTANCE_THRESHOLD: float = _get_float("DISTANCE_THRESHOLD", 1.5)
+CHUNK_SIZE: int = _get_int("CHUNK_SIZE", 500)
+CHUNK_OVERLAP_SENTENCES: int = _get_int("CHUNK_OVERLAP_SENTENCES", 1)
+
+# Security & generation limits
+MAX_UPLOAD_MB: int = _get_int("MAX_UPLOAD_MB", 25)
+MAX_UPLOAD_BYTES: int = MAX_UPLOAD_MB * 1024 * 1024
+MAX_CHAT_HISTORY_TURNS: int = _get_int("MAX_CHAT_HISTORY_TURNS", 6)
+MAX_CONTEXT_CHARS: int = _get_int("MAX_CONTEXT_CHARS", 8000)
+
+# Supported document extensions (expanded in Phase 3)
+SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pdf",)
+
+
+def get_gemini_api_key() -> str | None:
+    """Return GEMINI_API_KEY (or GOOGLE_API_KEY fallback) without logging it."""
+    key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    return key.strip() if key else None

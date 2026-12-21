@@ -7,14 +7,14 @@
 - [x] Update `.gitignore` and initialize Git checkpoint
 
 ## Phase 2 — Architecture Stabilization
-- [ ] Create `backend/` package (`config.py`, `models.py`)
-- [ ] Centralize lazy-loaded embedding model and ChromaDB client (`backend/database/`)
-- [ ] Unify PDF ingestion pipeline with fixed chunking & consistent metadata (`backend/ingestion/`)
-- [ ] Centralize vector retrieval with document filtering & metadata-preserving reranker (`backend/retrieval/`)
-- [ ] Centralize Gemini client, prompts, retry/error handling & empty-history query rewrite skip (`backend/generation/`)
-- [ ] Convert root `ingestion.py`, `retrieval.py`, `reranker.py`, `llm.py` to backward-compatible thin wrappers
-- [ ] Clean up `app.py` to use `backend/`, fix escaped Markdown, add multi-document selection & filename sanitization
-- [ ] Verify Phase 2 tests and commit Git checkpoint
+- [x] Create `backend/` package (`config.py`, `models.py`)
+- [x] Centralize lazy-loaded embedding model and ChromaDB client (`backend/database/`)
+- [x] Unify PDF ingestion pipeline with fixed chunking & consistent metadata (`backend/ingestion/`)
+- [x] Centralize vector retrieval with document filtering & metadata-preserving reranker (`backend/retrieval/`)
+- [x] Centralize Gemini client, prompts, retry/error handling & empty-history query rewrite skip (`backend/generation/`)
+- [x] Convert root `ingestion.py`, `retrieval.py`, `reranker.py`, `llm.py` to backward-compatible thin wrappers
+- [x] Clean up `app.py` to use `backend/`, fix escaped Markdown, add multi-document selection & filename sanitization
+- [x] Verify Phase 2 tests and commit Git checkpoint
 
 ## Phase 3 — Multi-Format Document Support
 - [ ] Add `python-docx`, `openpyxl`, `python-pptx`

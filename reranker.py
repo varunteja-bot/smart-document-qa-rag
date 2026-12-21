@@ -1,26 +1,19 @@
-from sentence_transformers import CrossEncoder
+"""Backward-compatible wrapper around `backend.retrieval.reranking`.
+
+Preserves `rerank(query, chunks)` returning sorted `(score, chunk)` pairs for
+existing evaluation and experiment scripts.
+"""
+
+from __future__ import annotations
+
+from typing import Sequence
+
+from backend.retrieval.reranking import rerank_chunks, rerank_texts
 
 
-# Load reranking model
-model = CrossEncoder(
-    "cross-encoder/ms-marco-MiniLM-L-6-v2"
-)
+def rerank(query: str, chunks: Sequence[str]) -> list[tuple[float, str]]:
+    """Score and sort plain text chunks against `query` using the Cross-Encoder."""
+    return rerank_texts(query, chunks)
 
 
-def rerank(query, chunks):
-
-    pairs = []
-
-    for chunk in chunks:
-        pairs.append(
-            [query, chunk]
-        )
-
-    scores = model.predict(pairs)
-
-    ranked_results = sorted(
-        zip(scores, chunks),
-        reverse=True
-    )
-
-    return ranked_results
+__all__ = ["rerank", "rerank_chunks"]
