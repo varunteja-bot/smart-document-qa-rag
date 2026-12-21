@@ -51,8 +51,8 @@
 
 ## Phase 9 — Testing & Deployment
 - [x] Add `pytest` suite (unit, integration, API, security, edge cases)
-- [x] Dockerfile, production config, deployment documentation (README deployment section in Phase 10)
+- [x] Dockerfile, production config, deployment documentation
 
 ## Phase 10 — Placement-Ready Package
-- [ ] Professional `README.md` with architecture diagram and real evaluation results
-- [ ] Technical decision log, resume bullets, interview Q&A
+- [x] Professional `README.md` with architecture diagram and real evaluation results
+- [x] Technical decision log, resume bullets, interview Q&A

@@ -2,6 +2,14 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [1.0.0] - 2026-12-21 — Phase 10: Placement-Ready Documentation
+### Added
+- `README.md` — comprehensive project documentation featuring problem statement, features, Mermaid architecture & RAG workflow diagrams, technology stack, repository structure, local & Docker deployment instructions, API overview, verified evaluation tables from `evaluation/EVALUATION_REPORT.md`, and future improvements.
+- `docs/TECHNICAL_DECISIONS.md` — engineering design rationale (embedding preservation, RRF `k=60`, BM25 tiny-corpus fix, Cross-Encoder object preservation, multi-layer prompt-injection & unanswerable defenses, backend ACLs), resume-ready project description, and technical placement interview Q&A.
+
+### Verified
+- Executed final `pytest -v` suite against isolated temp storage and confirmed live `chroma_db/` remained untouched at 82 chunks.
+
 ## [0.9.0] - 2026-12-21 — Phase 9: Testing & Deployment
 ### Added
 - Installed and pinned `pytest==9.2.0` in `requirements.txt` and added `pyproject.toml`.
