@@ -2,6 +2,19 @@
 
 All notable changes to the Smart Document Q&A RAG System are documented in this file.
 
+## [0.6.0] - 2026-12-21 — Phase 6: RAG Evaluation Framework
+### Added
+- `evaluation/golden_dataset.json` — ground-truth dataset verified against actual chunks in `chroma_db/` (`Module-3-ML.pdf` & `cloud_computing_test.pdf`), containing 12 answerable questions (`exact_keyword`, `semantic`, and multi-turn `follow_up`) with exact `relevant_chunk_ids`, `expected_answer`, and `expected_facts`, plus 5 unanswerable questions.
+- `backend/evaluation/evaluate.py` — dynamic evaluation engine computing `Hit@1/3/5`, `Precision@3/5`, `Recall@3/5`, `MRR`, `Fact@3`, and latency (ms) with zero hardcoded numbers; compares 7 retrieval pipelines, tests unanswerable rejection/refusal, benchmarks 3 chunking strategies in an isolated temp DB, and scores live generation quality (`Fact Recall`, LLM-judge `Faithfulness`, `Answer Relevance`, `Context Relevance`, `Answer Correctness`, latency, and tokens).
+- Generated `evaluation/EVALUATION_REPORT.md` and `evaluation/evaluation_results.json` from live `--with-llm` runs.
+
+### Verified
+- Live evaluation (`python -m backend.evaluation.evaluate --with-llm`) completed with exit code `0`:
+  - `Hybrid + RRF + Reranking` achieved the top `P@3` (`0.444`) and `R@3` (`0.972`) at `702.8 ms`, outperforming `Vector Baseline` (`P@3=0.389`, `R@3=0.903`) while avoiding Multi-Query's `2824.1 ms` latency overhead.
+  - Unanswerable threshold rejection (`1.5`) was `20.0%` (1/5), while end-to-end grounded LLM refusal reached `100.0%` (5/5).
+  - Live generation quality: `Fact Recall=1.0`, `Faithfulness=1.0`, `Answer Relevance=1.0`, `Context Relevance=0.9792`, `Answer Correctness=0.9833` (mean `516.9` tokens, `2422.24 ms`).
+- Confirmed live `chroma_db/` remained untouched at 82 chunks.
+
 ## [0.5.0] - 2026-12-21 — Phase 5: Answer Quality & Reliability
 ### Added
 - `backend/generation/context.py` — context deduplication (`deduplicate_chunks` by ID and normalized text), optional relevance filtering (`filter_by_relevance`), consistent location formatting (`format_source_location`), whole-chunk budget-capped source-tagged builder (`build_context`), and prompt-injection tag sanitization (`sanitize_untrusted_text`).

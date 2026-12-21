@@ -34,10 +34,10 @@
 - [x] Latency & token usage tracking
 
 ## Phase 6 — RAG Evaluation Framework
-- [ ] Build golden evaluation dataset for `Module-3-ML.pdf` & `cloud_computing_test.pdf` (plus `sample.pdf` optional)
-- [ ] Compute Hit@K, Precision@K, Recall@K, MRR, and retrieval latency dynamically
-- [ ] Evaluate answer faithfulness, relevance, and unanswerable refusal rate
-- [ ] Compare Vector, BM25, Hybrid, Hybrid+RRF, Hybrid+RRF+Rerank, and Multi-Query
+- [x] Build golden evaluation dataset for `Module-3-ML.pdf` & `cloud_computing_test.pdf` (plus `sample.pdf` optional)
+- [x] Compute Hit@K, Precision@K, Recall@K, MRR, and retrieval latency dynamically
+- [x] Evaluate answer faithfulness, relevance, and unanswerable refusal rate
+- [x] Compare Vector, BM25, Hybrid, Hybrid+RRF, Hybrid+RRF+Rerank, and Multi-Query (plus chunking strategies)
 
 ## Phase 7 — FastAPI Backend
 - [ ] Add `fastapi` and implement `/health`, `/documents`, `/query` endpoints

@@ -1,0 +1,186 @@
+{
+  "dataset": "evaluation\\golden_dataset.json",
+  "evaluation_mode": "live_llm",
+  "answerable_count": 12,
+  "unanswerable_count": 5,
+  "retrieval_results": [
+    {
+      "pipeline": "Vector Baseline",
+      "questions_evaluated": 12,
+      "hit_at_1": 1.0,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_3": 0.38888888888888884,
+      "recall_at_3": 0.9027777777777778,
+      "precision_at_5": 0.25,
+      "recall_at_5": 0.9305555555555555,
+      "mrr": 1.0,
+      "mean_latency_ms": 103.85194998040485,
+      "fact_coverage_at_3": 0.9444444444444445
+    },
+    {
+      "pipeline": "BM25 Keyword",
+      "questions_evaluated": 12,
+      "hit_at_1": 0.6666666666666666,
+      "hit_at_3": 0.9166666666666666,
+      "hit_at_5": 0.9166666666666666,
+      "precision_at_3": 0.3611111111111111,
+      "recall_at_3": 0.8055555555555555,
+      "precision_at_5": 0.25,
+      "recall_at_5": 0.8888888888888888,
+      "mrr": 0.7638888888888888,
+      "mean_latency_ms": 26.83525836134019,
+      "fact_coverage_at_3": 0.8611111111111112
+    },
+    {
+      "pipeline": "Hybrid Union",
+      "questions_evaluated": 12,
+      "hit_at_1": 1.0,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_3": 0.38888888888888884,
+      "recall_at_3": 0.9027777777777778,
+      "precision_at_5": 0.25,
+      "recall_at_5": 0.9305555555555555,
+      "mrr": 1.0,
+      "mean_latency_ms": 115.63654164395605,
+      "fact_coverage_at_3": 0.9444444444444445
+    },
+    {
+      "pipeline": "Hybrid + RRF",
+      "questions_evaluated": 12,
+      "hit_at_1": 0.9166666666666666,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_3": 0.4166666666666667,
+      "recall_at_3": 0.9305555555555555,
+      "precision_at_5": 0.26666666666666666,
+      "recall_at_5": 0.9722222222222222,
+      "mrr": 0.9444444444444445,
+      "mean_latency_ms": 121.76517499998833,
+      "fact_coverage_at_3": 0.8888888888888888
+    },
+    {
+      "pipeline": "Hybrid + RRF + Reranking",
+      "questions_evaluated": 12,
+      "hit_at_1": 0.9166666666666666,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_3": 0.4444444444444444,
+      "recall_at_3": 0.9722222222222222,
+      "precision_at_5": 0.26666666666666666,
+      "recall_at_5": 0.9722222222222222,
+      "mrr": 0.9583333333333334,
+      "mean_latency_ms": 702.7513166637315,
+      "fact_coverage_at_3": 0.9444444444444445
+    },
+    {
+      "pipeline": "Multi-Query + RRF + Reranking",
+      "questions_evaluated": 12,
+      "hit_at_1": 0.9166666666666666,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_3": 0.4444444444444444,
+      "recall_at_3": 0.9722222222222222,
+      "precision_at_5": 0.26666666666666666,
+      "recall_at_5": 0.9722222222222222,
+      "mrr": 0.9583333333333334,
+      "mean_latency_ms": 2824.128816680362,
+      "fact_coverage_at_3": 0.9444444444444445
+    },
+    {
+      "pipeline": "Query Expansion + RRF + Reranking",
+      "questions_evaluated": 12,
+      "hit_at_1": 0.9166666666666666,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "precision_at_3": 0.4444444444444444,
+      "recall_at_3": 0.9722222222222222,
+      "precision_at_5": 0.26666666666666666,
+      "recall_at_5": 0.9722222222222222,
+      "mrr": 0.9583333333333334,
+      "mean_latency_ms": 3890.8754166720123,
+      "fact_coverage_at_3": 0.9444444444444445
+    }
+  ],
+  "skipped_pipelines": [],
+  "unanswerable_results": {
+    "total": 5,
+    "distance_threshold": 1.5,
+    "threshold_rejection_rate": 0.2,
+    "end_to_end_refusal_rate": 1.0,
+    "details": [
+      {
+        "id": "un_01",
+        "question": "What is the hourly price of an AWS EC2 t3.micro instance?",
+        "closest_distance": 1.4584,
+        "threshold_rejected": false,
+        "llm_refused": true
+      },
+      {
+        "id": "un_02",
+        "question": "Who originally invented the Random Forest algorithm and in what year?",
+        "closest_distance": 1.4998,
+        "threshold_rejected": false,
+        "llm_refused": true
+      },
+      {
+        "id": "un_03",
+        "question": "How much GPU VRAM is required to train GPT-4?",
+        "closest_distance": 1.5888,
+        "threshold_rejected": true,
+        "llm_refused": true
+      },
+      {
+        "id": "un_04",
+        "question": "What is the headquarters address of Amazon Web Services?",
+        "closest_distance": 1.4058,
+        "threshold_rejected": false,
+        "llm_refused": true
+      },
+      {
+        "id": "un_05",
+        "question": "What is the default learning rate of XGBoost in scikit-learn?",
+        "closest_distance": 1.3687,
+        "threshold_rejected": false,
+        "llm_refused": true
+      }
+    ]
+  },
+  "chunking_comparison": [
+    {
+      "strategy": "Fixed-Size (500 chars, 50 overlap)",
+      "total_chunks": 39,
+      "avg_chunk_chars": 479.4,
+      "hit_at_1": 0.8333,
+      "hit_at_3": 1.0,
+      "mrr": 0.9028
+    },
+    {
+      "strategy": "Sentence-Aware (500 chars, 1-sent overlap)",
+      "total_chunks": 52,
+      "avg_chunk_chars": 430.0,
+      "hit_at_1": 0.9167,
+      "hit_at_3": 1.0,
+      "mrr": 0.9583
+    },
+    {
+      "strategy": "Section-Aware + Overlap (Default)",
+      "total_chunks": 78,
+      "avg_chunk_chars": 231.8,
+      "hit_at_1": 0.8333,
+      "hit_at_3": 1.0,
+      "mrr": 0.9167
+    }
+  ],
+  "generation_results": {
+    "questions_evaluated": 12,
+    "answer_fact_recall": 1.0,
+    "faithfulness": 1.0,
+    "answer_relevance": 1.0,
+    "context_relevance": 0.9792,
+    "answer_correctness": 0.9833,
+    "mean_llm_latency_ms": 2422.24,
+    "mean_total_tokens": 516.9
+  }
+}

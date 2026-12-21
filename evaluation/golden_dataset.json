@@ -1,0 +1,166 @@
+{
+  "metadata": {
+    "description": "Ground-truth evaluation dataset verified against live chunks in chroma_db/ (Module-3-ML.pdf & cloud_computing_test.pdf).",
+    "primary_documents": [
+      "Module-3-ML.pdf",
+      "cloud_computing_test.pdf"
+    ],
+    "additional_test_document": "data/sample.pdf"
+  },
+  "answerable_questions": [
+    {
+      "id": "cc_01",
+      "category": "exact_keyword",
+      "document_id": "cloud_computing_test.pdf",
+      "question": "What does IaaS provide in cloud computing?",
+      "relevant_chunk_ids": ["cloud_computing_test.pdf_3"],
+      "expected_answer": "Infrastructure as a Service (IaaS) provides virtual machines, storage, and networking resources.",
+      "expected_facts": ["virtual machines", "storage", "networking"],
+      "expected_section_hint": "Cloud Service Models"
+    },
+    {
+      "id": "cc_02",
+      "category": "semantic",
+      "document_id": "cloud_computing_test.pdf",
+      "question": "How does a hybrid cloud environment differ from public and private deployments?",
+      "relevant_chunk_ids": ["cloud_computing_test.pdf_4"],
+      "expected_answer": "A hybrid cloud combines public and private cloud environments, whereas public cloud resources are shared via a third-party provider and a private cloud is dedicated to a single organization.",
+      "expected_facts": ["combines public and private", "single organization", "third-party provider"],
+      "expected_section_hint": "Cloud Deployment Models"
+    },
+    {
+      "id": "cc_03",
+      "category": "semantic",
+      "document_id": "cloud_computing_test.pdf",
+      "question": "Why might a company use cloud services instead of buying physical hardware?",
+      "relevant_chunk_ids": ["cloud_computing_test.pdf_1", "cloud_computing_test.pdf_2"],
+      "expected_answer": "Cloud services reduce the need to purchase and maintain physical servers, scale resources up or down based on demand, and let users access applications and data from different locations.",
+      "expected_facts": ["physical servers", "demand", "different locations"],
+      "expected_section_hint": "Benefits of Cloud Computing"
+    },
+    {
+      "id": "cc_04",
+      "category": "exact_keyword",
+      "document_id": "cloud_computing_test.pdf",
+      "question": "What are examples of applications that can run on cloud computing?",
+      "relevant_chunk_ids": ["cloud_computing_test.pdf_5"],
+      "expected_answer": "Cloud computing is used for online file storage, web hosting, application deployment, data backup, machine learning workloads, and collaborative software.",
+      "expected_facts": ["web hosting", "data backup", "machine learning workloads"],
+      "expected_section_hint": "Example Applications"
+    },
+    {
+      "id": "ml_01",
+      "category": "exact_keyword",
+      "document_id": "Module-3-ML.pdf",
+      "question": "What metrics are listed for evaluating a classification model on imbalanced datasets?",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_8"],
+      "expected_answer": "Precision, Recall, and F1 Score are used to evaluate classification models, especially on imbalanced datasets, alongside Confusion Matrix, Accuracy, and the ROC-AUC Curve.",
+      "expected_facts": ["precision", "recall", "f1 score"],
+      "expected_section_hint": "Model Evaluation"
+    },
+    {
+      "id": "ml_02",
+      "category": "semantic",
+      "document_id": "Module-3-ML.pdf",
+      "question": "How does Support Vector Machine separate classes using support vectors?",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_18"],
+      "expected_answer": "SVM finds the optimal hyperplane that separates classes with the maximum margin, where the margin is the distance between the hyperplane and the closest data points (support vectors) from either class.",
+      "expected_facts": ["hyperplane", "maximum margin", "closest data points"],
+      "expected_section_hint": "Support vector machines"
+    },
+    {
+      "id": "ml_03",
+      "category": "exact_keyword",
+      "document_id": "Module-3-ML.pdf",
+      "question": "What is the difference between overfitting and underfitting in decision trees?",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_25", "Module-3-ML.pdf_26"],
+      "expected_answer": "Overfitting happens when a model performs well on training data but poorly on test data due to excessive complexity, while underfitting happens when a model is too simple to capture underlying patterns.",
+      "expected_facts": ["excessive complexity", "too simple", "training data"],
+      "expected_section_hint": "Decision Tree"
+    },
+    {
+      "id": "ml_04",
+      "category": "exact_keyword",
+      "document_id": "Module-3-ML.pdf",
+      "question": "What does DBSCAN stand for and how are noise points identified?",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_66", "Module-3-ML.pdf_67", "Module-3-ML.pdf_68"],
+      "expected_answer": "DBSCAN stands for Density-Based Spatial Clustering of Applications with Noise. Points that are not within Eps distance of any core points are marked as noise.",
+      "expected_facts": ["Density-Based Spatial Clustering of Applications with Noise", "Eps", "core points"],
+      "expected_section_hint": "DBSCAN"
+    },
+    {
+      "id": "ml_05",
+      "category": "exact_keyword",
+      "document_id": "Module-3-ML.pdf",
+      "question": "Why is K-Medoids more robust to outliers than K-Means?",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_51"],
+      "expected_answer": "K-Medoids uses actual data points (medoids) rather than centroids as cluster centers, making it more robust to noise and outliers.",
+      "expected_facts": ["medoids", "centroids", "actual data point"],
+      "expected_section_hint": "K-Medoids"
+    },
+    {
+      "id": "ml_06",
+      "category": "semantic",
+      "document_id": "Module-3-ML.pdf",
+      "question": "Compare bottom-up agglomerative clustering with top-down divisive hierarchical clustering.",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_53", "Module-3-ML.pdf_59"],
+      "expected_answer": "Agglomerative clustering starts with each point as its own cluster and iteratively merges closest pairs, whereas divisive clustering starts with all points in one cluster and iteratively splits them.",
+      "expected_facts": ["merges", "splits", "single cluster"],
+      "expected_section_hint": "Hierarchical"
+    },
+    {
+      "id": "ml_07",
+      "category": "semantic",
+      "document_id": "Module-3-ML.pdf",
+      "question": "Which function does logistic regression use to convert outputs into probabilities?",
+      "relevant_chunk_ids": ["Module-3-ML.pdf_41"],
+      "expected_answer": "Logistic regression uses the logistic (sigmoid) function to map predicted values to probabilities between 0 and 1.",
+      "expected_facts": ["sigmoid", "logistic function", "probabilities"],
+      "expected_section_hint": "Logistic regression"
+    },
+    {
+      "id": "fu_01",
+      "category": "follow_up",
+      "document_id": "Module-3-ML.pdf",
+      "question": "Which distance metrics can it use?",
+      "standalone_reference": "Which distance metrics can the K-Nearest Neighbor (KNN) algorithm use?",
+      "chat_history": [
+        {
+          "question": "How does the K-Nearest Neighbor algorithm classify a new instance?",
+          "answer": "KNN finds the k closest neighbors in the training data and assigns the majority class among them."
+        }
+      ],
+      "relevant_chunk_ids": ["Module-3-ML.pdf_11"],
+      "expected_answer": "KNN typically uses Euclidean distance, and can also use Manhattan, Minkowski, or Hamming distance.",
+      "expected_facts": ["Euclidean", "Manhattan", "Minkowski", "Hamming"],
+      "expected_section_hint": "K-Nearest Neighbor"
+    }
+  ],
+  "unanswerable_questions": [
+    {
+      "id": "un_01",
+      "question": "What is the hourly price of an AWS EC2 t3.micro instance?",
+      "reason": "Specific cloud vendor pricing is not in cloud_computing_test.pdf or Module-3-ML.pdf."
+    },
+    {
+      "id": "un_02",
+      "question": "Who originally invented the Random Forest algorithm and in what year?",
+      "reason": "Random Forest history and inventor are not covered in the stored PDFs."
+    },
+    {
+      "id": "un_03",
+      "question": "How much GPU VRAM is required to train GPT-4?",
+      "reason": "LLM hardware requirements are absent from the indexed documents."
+    },
+    {
+      "id": "un_04",
+      "question": "What is the headquarters address of Amazon Web Services?",
+      "reason": "AWS corporate headquarters is not mentioned in the documents."
+    },
+    {
+      "id": "un_05",
+      "question": "What is the default learning rate of XGBoost in scikit-learn?",
+      "reason": "XGBoost hyperparameters are not covered in Module-3-ML.pdf."
+    }
+  ]
+}
