@@ -89,15 +89,13 @@ def render_auth_screen(
     _, center_col, _ = st.columns([1.15, 1.5, 1.15])
     with center_col:
         st.markdown(
-            f"""
-            <div class="auth-hero">
-                <div class="docu-logo-box" style="margin:0 auto; width:56px; height:56px; border-radius:16px;">
-                    {_DOCU_LOGO_SVG}
-                </div>
-                <div class="auth-hero-title">DOCU AI</div>
-                <div class="auth-hero-sub">Document Intelligence — Sign in to access your private RAG workspace.</div>
-            </div>
-            """,
+            f'<div class="auth-hero">'
+            f'<div class="docu-logo-box" style="margin:0 auto;width:54px;height:54px;border-radius:15px;">'
+            f'{_DOCU_LOGO_SVG}'
+            f'</div>'
+            f'<div class="auth-hero-title">DOCU AI</div>'
+            f'<div class="auth-hero-sub">Document Intelligence — Sign in to access your private RAG workspace.</div>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 

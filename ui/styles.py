@@ -45,10 +45,13 @@ html, body, [class*="css"], .stApp {
 }
 
 /* Hide Streamlit chrome clutter while keeping sidebar collapse usable */
-#MainMenu, footer { visibility: hidden; }
+#MainMenu, footer, [data-testid="stAppDeployButton"] {
+    visibility: hidden !important;
+    display: none !important;
+}
 header[data-testid="stHeader"] {
     background: transparent !important;
-    height: 2.2rem !important;
+    height: 1.8rem !important;
 }
 
 /* Main workspace padding */
@@ -66,16 +69,16 @@ section[data-testid="stSidebar"] {
 }
 
 section[data-testid="stSidebar"] > div:first-child {
-    padding: 1.2rem 0.9rem 1rem 0.9rem !important;
+    padding: 0.85rem 0.85rem 0.85rem 0.85rem !important;
 }
 
 /* Brand block in sidebar */
 .docu-brand {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 0.25rem 0.35rem 1.1rem 0.35rem;
-    margin-bottom: 0.4rem;
+    gap: 11px;
+    padding: 0.15rem 0.3rem 0.7rem 0.3rem;
+    margin-bottom: 0.25rem;
 }
 
 .docu-logo-box {
@@ -114,11 +117,18 @@ section[data-testid="stSidebar"] .stButton > button {
     border: 1px solid transparent !important;
     border-radius: 11px !important;
     color: #c2d1e8 !important;
-    font-size: 0.92rem !important;
+    font-size: 0.90rem !important;
     font-weight: 500 !important;
-    padding: 0.62rem 0.9rem !important;
-    margin-bottom: 0.2rem !important;
+    padding: 0.48rem 0.85rem !important;
+    margin-bottom: 0.12rem !important;
     transition: all 0.18s ease !important;
+}
+
+section[data-testid="stSidebar"] .stButton > button > div {
+    width: 100% !important;
+    text-align: left !important;
+    display: flex !important;
+    justify-content: flex-start !important;
 }
 
 section[data-testid="stSidebar"] .stButton > button:hover {
@@ -138,8 +148,8 @@ section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
 
 /* Bottom RAG Powered card */
 .rag-powered-card {
-    margin-top: 1.5rem;
-    padding: 0.95rem 0.95rem;
+    margin-top: 0.75rem;
+    padding: 0.75rem 0.85rem;
     border-radius: 14px;
     background: rgba(14, 27, 54, 0.72);
     border: 1px solid rgba(56, 189, 248, 0.18);
@@ -147,22 +157,22 @@ section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
 }
 
 .rag-powered-title {
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     font-weight: 700;
     color: #e6f6ff;
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 0.65rem;
+    margin-bottom: 0.48rem;
 }
 
 .rag-powered-item {
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     color: #b7c8e2;
     display: flex;
     align-items: center;
     gap: 7px;
-    margin-bottom: 0.42rem;
+    margin-bottom: 0.32rem;
     line-height: 1.25;
 }
 
