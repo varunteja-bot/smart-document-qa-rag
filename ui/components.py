@@ -58,7 +58,7 @@ def render_sidebar(active_page: str) -> str:
                 f"{icon}  {label}",
                 key=f"nav_{key}",
                 type="primary" if is_active else "secondary",
-                use_container_width=True,
+                width="stretch",
             ):
                 selected = key
 
@@ -111,7 +111,7 @@ def render_auth_screen(
                     submitted_login = st.form_submit_button(
                         "Sign In",
                         type="primary",
-                        use_container_width=True,
+                        width="stretch",
                     )
                 if submitted_login:
                     on_login(login_id, login_pw)
@@ -124,7 +124,7 @@ def render_auth_screen(
                     submitted_reg = st.form_submit_button(
                         "Create Account",
                         type="primary",
-                        use_container_width=True,
+                        width="stretch",
                     )
                 if submitted_reg:
                     on_register(reg_user, reg_email, reg_pw)
@@ -171,7 +171,7 @@ def render_header(
 
     with notif_col:
         notif_label = f"🔔" if not notifications else f"🔔 {len(notifications)}"
-        with st.popover(notif_label, use_container_width=True):
+        with st.popover(notif_label, width="stretch"):
             st.markdown("**Recent Activity**")
             if notifications:
                 for note in list(notifications)[-5:][::-1]:
@@ -180,7 +180,7 @@ def render_header(
                 st.caption("No new notifications.")
 
     with user_col:
-        with st.popover(f"👤 {display_name}", use_container_width=True):
+        with st.popover(f"👤 {display_name}", width="stretch"):
             st.markdown(
                 f"""
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
@@ -195,7 +195,7 @@ def render_header(
             )
             st.caption(f"Mode: **{mode_badge}**")
             st.divider()
-            if st.button("🚪 Sign out", key="header_signout_btn", use_container_width=True):
+            if st.button("🚪 Sign out", key="header_signout_btn", width="stretch"):
                 on_signout()
 
 
@@ -291,9 +291,9 @@ def render_document_panel(
                         unsafe_allow_html=True,
                     )
                 with menu_col:
-                    with st.popover("⋮", use_container_width=True):
+                    with st.popover("⋮", width="stretch"):
                         sel_label = "Deselect for Chat" if is_selected else "Select for Chat"
-                        if st.button(sel_label, key=f"pnl_sel_{doc_id}", use_container_width=True):
+                        if st.button(sel_label, key=f"pnl_sel_{doc_id}", width="stretch"):
                             on_toggle_select(doc_id)
                         scope = "Private" if is_owned else "Shared Demo"
                         st.caption(f"Scope: **{scope}**")
@@ -304,11 +304,11 @@ def render_document_panel(
                             st.caption(f"Updated: **{doc['date_label']}**")
                         if is_owned:
                             st.divider()
-                            if st.button("🗑️ Delete", key=f"pnl_del_{doc_id}", use_container_width=True):
+                            if st.button("🗑️ Delete", key=f"pnl_del_{doc_id}", width="stretch"):
                                 on_delete(doc_id)
 
         st.write("")
-        if st.button("View All Documents  →", key="btn_view_all_docs", use_container_width=True):
+        if st.button("View All Documents  →", key="btn_view_all_docs", width="stretch"):
             on_view_all()
 
 
@@ -341,7 +341,7 @@ def render_upload_section(
                 "⬆️ Upload Documents",
                 type="primary",
                 key=f"{key_prefix}_upload_trigger",
-                use_container_width=True,
+                width="stretch",
             )
 
         uploaded_files = st.file_uploader(
@@ -395,7 +395,7 @@ def render_citation_panel(citations: Sequence[dict[str, Any]], msg_idx: int) -> 
                     unsafe_allow_html=True,
                 )
             with btn_col:
-                with st.popover("View Source ↗", use_container_width=True):
+                with st.popover("View Source ↗", width="stretch"):
                     st.markdown(f"**Source {cit.get('source_index', c_idx + 1)} — {doc_id}**")
                     st.caption(f"Format: **{fmt_meta['label']}** · Chunk ID: `{cit.get('chunk_id', '')}`")
                     if cit.get("section"):
@@ -485,7 +485,7 @@ def render_chat_panel(
                             unsafe_allow_html=True,
                         )
                     with copy_col:
-                        with st.popover("📋", use_container_width=True):
+                        with st.popover("📋", width="stretch"):
                             st.caption("Copy answer:")
                             st.code(a_text, language=None)
                     current_fb = feedback_map.get(msg_id)
@@ -494,7 +494,7 @@ def render_chat_panel(
                             "👍",
                             key=f"fb_up_{msg_id}",
                             type="primary" if current_fb == "up" else "secondary",
-                            use_container_width=True,
+                            width="stretch",
                             help="Helpful answer",
                         ):
                             on_feedback(msg_id, "up")
@@ -503,7 +503,7 @@ def render_chat_panel(
                             "👎",
                             key=f"fb_down_{msg_id}",
                             type="primary" if current_fb == "down" else "secondary",
-                            use_container_width=True,
+                            width="stretch",
                             help="Needs improvement",
                         ):
                             on_feedback(msg_id, "down")
@@ -546,7 +546,7 @@ def render_chat_panel(
         with st.form("chat_composer_form", clear_on_submit=True):
             att_col, inp_col, send_col = st.columns([0.55, 6.45, 0.85], vertical_alignment="center")
             with att_col:
-                att_clicked = st.form_submit_button("📎", use_container_width=True, help="Upload documents")
+                att_clicked = st.form_submit_button("📎", width="stretch", help="Upload documents")
             with inp_col:
                 prompt_text = st.text_input(
                     "Ask anything about your documents",
@@ -554,7 +554,7 @@ def render_chat_panel(
                     label_visibility="collapsed",
                 )
             with send_col:
-                send_clicked = st.form_submit_button("➤", type="primary", use_container_width=True, help="Send question")
+                send_clicked = st.form_submit_button("➤", type="primary", width="stretch", help="Send question")
 
         if att_clicked:
             on_open_upload()

@@ -93,7 +93,7 @@ def render_documents_page(
     with hdr_col:
         st.subheader(f"All Accessible Documents ({total_docs})")
     with btn_col:
-        if st.button("⬆️ Upload New", type="primary", use_container_width=True):
+        if st.button("⬆️ Upload New", type="primary", width="stretch"):
             on_go_upload()
 
     with st.container(border=True):
@@ -114,7 +114,7 @@ def render_documents_page(
                 key="docs_page_fmt",
             )
         with f_col3:
-            if st.button("Select All on Page", use_container_width=True):
+            if st.button("Select All on Page", width="stretch"):
                 on_select_all_visible([str(d["document_id"]) for d in docs])
 
         enriched = [enrich_document_display(d) for d in docs]
@@ -164,12 +164,12 @@ def render_documents_page(
                         label,
                         key=f"docs_sel_{doc_id}",
                         type="primary" if is_selected else "secondary",
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         on_toggle_select(doc_id)
                 with c_del:
                     if is_owned:
-                        if st.button("🗑️ Delete", key=f"docs_del_{doc_id}", use_container_width=True):
+                        if st.button("🗑️ Delete", key=f"docs_del_{doc_id}", width="stretch"):
                             on_delete_doc(doc_id)
 
         total_pages = max(1, math.ceil(total_docs / DOCS_PAGE_SIZE))
@@ -237,7 +237,7 @@ def render_history_page(
     with hdr_col:
         st.subheader(f"Conversation History ({len(chat_history)})")
     with btn_col:
-        if chat_history and st.button("🗑️ Clear History", use_container_width=True):
+        if chat_history and st.button("🗑️ Clear History", width="stretch"):
             on_clear_history()
 
     if not chat_history:
@@ -349,12 +349,12 @@ def render_analytics_page(
                             for r in rows
                         ]
                     )
-                    st.dataframe(df, use_container_width=True, hide_index=True)
+                    st.dataframe(df, width="stretch", hide_index=True)
 
                 chunk_rows = data.get("chunking_comparison") or []
                 if chunk_rows:
                     st.markdown("**Chunking Strategy Comparison**")
-                    st.dataframe(pd.DataFrame(chunk_rows), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(chunk_rows), width="stretch", hide_index=True)
             except Exception as exc:
                 st.warning(f"Could not parse evaluation report: {exc}")
 
