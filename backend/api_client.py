@@ -109,7 +109,8 @@ class RAGApiClient:
                 params={"replace": str(replace).lower()},
                 files={"file": (filename, data_bytes)},
                 headers=self._headers(),
-                timeout=self.timeout,
+                # Allow extra time for cold-start model loading and large multi-slide/page embeddings.
+                timeout=max(self.timeout, 180.0),
             )
         except httpx.HTTPError as exc:
             raise APIClientError(f"Upload via API failed: {exc}") from exc

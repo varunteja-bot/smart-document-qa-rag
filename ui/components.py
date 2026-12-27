@@ -363,6 +363,35 @@ def render_upload_section(
                 st.warning("Please drag and drop or browse to select at least one file first.")
             else:
                 on_upload_files(uploaded_files, replace_existing)
+        elif uploaded_files:
+            # Auto-ingest newly selected files so dropping/selecting a file works
+            # immediately without requiring a hidden second click.
+            state_key = f"{key_prefix}_processed_uploads"
+            processed: set[str] = st.session_state.setdefault(state_key, set())
+            current_tokens = {
+                f"{f.name}:{f.size}:{getattr(f, 'file_id', '')}": f
+                for f in uploaded_files
+            }
+            # Allow re-uploading a file if the user removed it and added it back.
+            processed.intersection_update(current_tokens.keys())
+            new_files = [
+                f for token, f in current_tokens.items() if token not in processed
+            ]
+            if new_files:
+                processed.update(current_tokens.keys())
+                on_upload_files(new_files, replace_existing)
+
+        feedback = st.session_state.pop("upload_feedback", None)
+        if feedback:
+            level, msg = feedback
+            if level == "success":
+                st.success(f"✅ {msg}")
+            elif level == "info":
+                st.info(f"ℹ️ {msg}")
+            elif level == "warning":
+                st.warning(f"⚠️ {msg}")
+            elif level == "error":
+                st.error(msg)
 
 
 def render_citation_panel(citations: Sequence[dict[str, Any]], msg_idx: int) -> None:

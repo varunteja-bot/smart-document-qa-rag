@@ -149,3 +149,57 @@ def test_end_to_end_rag_flow_with_api(api_client):
     # Delete & verify 404 afterward
     assert api_client.delete("/documents/notes.txt", headers=headers).status_code == 200
     assert api_client.delete("/documents/notes.txt", headers=headers).status_code == 404
+
+
+def test_pptx_upload_list_and_query_regression(api_client, tmp_path):
+    """Regression test: PPTX upload must index, appear in /documents, and be queryable."""
+    from pptx import Presentation
+
+    headers = _register_and_headers(api_client, "pptxuser", "pptx@example.com", "PptxPass123!")
+
+    pptx_path = tmp_path / "Cloud_Module.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "Service Models"
+    slide.placeholders[1].text = "IaaS provides virtual machines, storage, and networking."
+    prs.save(str(pptx_path))
+
+    up = api_client.post(
+        "/documents/upload",
+        files={"file": ("Cloud_Module.pptx", pptx_path.read_bytes())},
+        headers=headers,
+    )
+    assert up.status_code == 201, up.text
+    up_body = up.json()
+    assert up_body["status"] == "ingested" and up_body["chunk_count"] >= 1
+
+    listing = api_client.get("/documents?limit=10&offset=0&include_public=true", headers=headers)
+    assert listing.status_code == 200
+    docs = listing.json()["documents"]
+    assert len(docs) == 1
+    assert docs[0]["document_id"] == "Cloud_Module.pptx"
+    assert docs[0]["file_type"] == "pptx"
+
+    fake_resp = SimpleNamespace(
+        text="IaaS provides virtual machines, storage, and networking [Source 1].",
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=55, candidates_token_count=14, total_token_count=69
+        ),
+    )
+    fake_gemini = SimpleNamespace(
+        models=SimpleNamespace(generate_content=lambda model, contents: fake_resp)
+    )
+    with patch("backend.generation.llm.get_gemini_client", return_value=fake_gemini):
+        q = api_client.post(
+            "/query",
+            json={
+                "question": "What does IaaS provide?",
+                "document_ids": ["Cloud_Module.pptx"],
+                "include_public": True,
+            },
+            headers=headers,
+        )
+    assert q.status_code == 200, q.text
+    q_json = q.json()
+    assert q_json["citations"][0]["document_id"] == "Cloud_Module.pptx"
+    assert q_json["citations"][0]["location"] == "Slide 1"

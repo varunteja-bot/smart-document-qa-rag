@@ -269,21 +269,26 @@ def _handle_upload_files(uploaded_files: Sequence[Any], replace: bool = False) -
                         )
                     )
         except Exception as exc:
-            st.error(f"Failed to process `{document_name}`: {exc}")
+            err_msg = f"Failed to process `{document_name}`: {exc}"
+            st.session_state.upload_feedback = ("error", err_msg)
+            st.error(err_msg)
             continue
 
         status = res_dict.get("status")
         msg = str(res_dict.get("message") or "")
         if status in {"ingested", "replaced"}:
             any_ingested = True
-            st.success(f"✅ {msg}")
+            st.session_state.upload_feedback = ("success", msg)
             _notify(f"Indexed {document_name} ({res_dict.get('chunk_count', 0)} chunks)")
             ingested_id = str(res_dict.get("document_id") or document_name)
+            st.session_state.user_cleared_selection = False
             if ingested_id not in st.session_state.selected_doc_ids:
                 st.session_state.selected_doc_ids.append(ingested_id)
         elif status == "skipped_duplicate":
+            st.session_state.upload_feedback = ("info", msg)
             st.info(f"ℹ️ {msg}")
         elif status == "empty":
+            st.session_state.upload_feedback = ("warning", msg)
             st.warning(f"⚠️ {msg}")
 
     if any_ingested:
