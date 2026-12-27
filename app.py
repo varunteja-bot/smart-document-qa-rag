@@ -21,13 +21,20 @@ from backend.database.embeddings import get_embedding_model
 from backend.generation.llm import LLMServiceError
 from backend.retrieval.pipeline import RETRIEVAL_MODES
 from backend.retrieval.reranking import get_reranker_model
-from backend.security.auth import AuthError, InvalidCredentialsError, UserStore
+from backend.security.auth import (
+    AuthError,
+    InvalidCredentialsError,
+    UserStore,
+    create_access_token,
+    verify_access_token,
+)
 from backend.services.rag_service import (
     answer_question,
     list_stored_documents_paginated,
     remove_document,
     upload_document_bytes,
 )
+from ui.auth_persistence import read_persisted_token, render_cookie_sync
 from ui.components import (
     current_timestamp_label,
     render_auth_screen,
@@ -68,6 +75,8 @@ _DEFAULT_STATE: dict[str, Any] = {
     "deleted_documents": set(),
     "auth_user": None,
     "auth_token": None,
+    "pending_cookie_op": None,
+    "just_signed_out": False,
     "doc_page": 1,
     "active_page": "chat",
     "selected_doc_ids": None,  # None => auto-select accessible documents initially
@@ -121,6 +130,8 @@ def _build_api_client() -> RAGApiClient | None:
 def _sign_out() -> None:
     st.session_state.auth_user = None
     st.session_state.auth_token = None
+    st.session_state.pending_cookie_op = ("clear", "")
+    st.session_state.just_signed_out = True
     st.session_state.chat_history = []
     st.session_state.message_feedback = {}
     st.session_state.doc_page = 1
@@ -129,23 +140,61 @@ def _sign_out() -> None:
     st.rerun()
 
 
+# Apply any queued browser cookie update (set on login / clear on sign out).
+if st.session_state.pending_cookie_op is not None:
+    render_cookie_sync(
+        st.session_state.pending_cookie_op,
+        max_age_seconds=config.AUTH_TOKEN_TTL_SECONDS,
+    )
+    st.session_state.pending_cookie_op = None
+
+
 # ==================================================
-# 3. AUTHENTICATION GATE
+# 3. AUTHENTICATION GATE & COOKIE RESTORE
 # ==================================================
 
 api_client = _build_api_client()
+
+if st.session_state.auth_user is None and not st.session_state.just_signed_out:
+    persisted_token = read_persisted_token()
+    if persisted_token:
+        try:
+            if api_client is not None:
+                profile = RAGApiClient(
+                    st.session_state.api_url or "http://127.0.0.1:8000",
+                    access_token=persisted_token,
+                ).me()
+                st.session_state.auth_token = persisted_token
+                st.session_state.auth_user = profile
+                api_client = _build_api_client()
+            else:
+                claims = verify_access_token(persisted_token)
+                rec = _get_user_store().get_user_by_id(claims["user_id"])
+                if rec is not None:
+                    st.session_state.auth_token = persisted_token
+                    st.session_state.auth_user = asdict(rec)
+                else:
+                    st.session_state.pending_cookie_op = ("clear", "")
+        except (InvalidCredentialsError, APIClientError):
+            st.session_state.pending_cookie_op = ("clear", "")
+elif st.session_state.just_signed_out:
+    st.session_state.just_signed_out = False
 
 if st.session_state.auth_user is None:
     def _handle_login(login_id: str, login_pw: str) -> None:
         try:
             if api_client is not None:
                 res = api_client.login(login_id, login_pw)
-                st.session_state.auth_token = res["access_token"]
+                token = res["access_token"]
+                st.session_state.auth_token = token
                 st.session_state.auth_user = res["user"]
             else:
                 rec = _get_user_store().authenticate_user(login_id, login_pw)
+                token = create_access_token(rec)
                 st.session_state.auth_user = asdict(rec)
-                st.session_state.auth_token = None
+                st.session_state.auth_token = token
+            st.session_state.pending_cookie_op = ("set", token)
+            st.session_state.just_signed_out = False
             _notify(f"Signed in as {st.session_state.auth_user['username']}")
             st.rerun()
         except (InvalidCredentialsError, APIClientError) as exc:
@@ -155,12 +204,16 @@ if st.session_state.auth_user is None:
         try:
             if api_client is not None:
                 res = api_client.register(username, email, password)
-                st.session_state.auth_token = res["access_token"]
+                token = res["access_token"]
+                st.session_state.auth_token = token
                 st.session_state.auth_user = res["user"]
             else:
                 rec = _get_user_store().register_user(username, email, password)
+                token = create_access_token(rec)
                 st.session_state.auth_user = asdict(rec)
-                st.session_state.auth_token = None
+                st.session_state.auth_token = token
+            st.session_state.pending_cookie_op = ("set", token)
+            st.session_state.just_signed_out = False
             _notify(f"Created account {st.session_state.auth_user['username']}")
             st.rerun()
         except (AuthError, APIClientError) as exc:

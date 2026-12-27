@@ -27,5 +27,9 @@ httpx==0.28.1
 bcrypt==5.0.0
 itsdangerous==2.2.0
 
+# Supabase PostgreSQL driver & connection pooling
+psycopg[binary]==3.3.11
+psycopg-pool==3.3.4
+
 # Automated Testing (Phase 9)
 pytest==9.2.0

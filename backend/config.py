@@ -99,10 +99,23 @@ API_BASE_URL: str = os.getenv("API_BASE_URL", "").strip().rstrip("/")
 
 # Authentication, security, caching & observability (Phase 8)
 USERS_DB_PATH: Path = _resolve_path("USERS_DB_PATH", "users.db")
+DB_CONNECT_TIMEOUT: int = _get_int("DB_CONNECT_TIMEOUT", 10)
 AUTH_TOKEN_TTL_SECONDS: int = _get_int("AUTH_TOKEN_TTL_SECONDS", 86400)
 QUERY_CACHE_TTL_SECONDS: int = _get_int("QUERY_CACHE_TTL_SECONDS", 300)
 QUERY_CACHE_MAX_SIZE: int = _get_int("QUERY_CACHE_MAX_SIZE", 128)
 LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
+
+
+def get_supabase_db_url() -> str | None:
+    """Return SUPABASE_DB_URL (or DATABASE_URL fallback) without ever logging it."""
+    raw = os.getenv("SUPABASE_DB_URL") or os.getenv("DATABASE_URL") or ""
+    cleaned = raw.strip()
+    return cleaned if cleaned else None
+
+
+def is_postgres_enabled() -> bool:
+    """Return True when a PostgreSQL connection string is configured."""
+    return get_supabase_db_url() is not None
 
 
 def get_auth_secret_key() -> str:

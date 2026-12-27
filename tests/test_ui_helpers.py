@@ -79,3 +79,24 @@ def test_display_name_citations_and_history_contract():
         [{"id": "1", "question": "Q1", "answer": "A1", "timestamp": "4:32 PM", "citations": []}]
     )
     assert api_hist == [{"question": "Q1", "answer": "A1"}]
+
+
+def test_api_client_me_and_cookie_reader():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from backend.api_client import RAGApiClient
+    from ui.auth_persistence import read_persisted_token
+
+    client = RAGApiClient("http://testserver", access_token="tok_123")
+    fake_resp = SimpleNamespace(
+        status_code=200,
+        json=lambda: {"user_id": "usr_1", "username": "alice", "email": "a@example.com", "created_at": "2026-01-01"},
+    )
+    with patch("backend.api_client.httpx.get", return_value=fake_resp) as mock_get:
+        profile = client.me()
+        assert profile["username"] == "alice"
+        assert mock_get.call_args.kwargs["headers"] == {"Authorization": "Bearer tok_123"}
+
+    # Outside a live Streamlit browser context, read_persisted_token returns None safely
+    assert read_persisted_token() is None

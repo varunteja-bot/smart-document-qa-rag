@@ -569,23 +569,31 @@ def render_chat_panel(
                     )
 
         # Bottom message composer bar
+        # Keep the attachment button outside st.form so "➤" is the ONLY submit button
+        # and pressing Enter inside the text input reliably submits the question.
         st.write("")
-        with st.form("chat_composer_form", clear_on_submit=True):
-            att_col, inp_col, send_col = st.columns([0.55, 6.45, 0.85], vertical_alignment="center")
-            with att_col:
-                att_clicked = st.form_submit_button("📎", width="stretch", help="Upload documents")
-            with inp_col:
-                prompt_text = st.text_input(
-                    "Ask anything about your documents",
-                    placeholder="Ask anything about your documents...",
-                    label_visibility="collapsed",
-                )
-            with send_col:
-                send_clicked = st.form_submit_button("➤", type="primary", width="stretch", help="Send question")
+        att_col, form_col = st.columns([0.55, 7.3], vertical_alignment="center")
+        with att_col:
+            if st.button("📎", key="chat_attach_btn", width="stretch", help="Upload documents"):
+                on_open_upload()
+        with form_col:
+            with st.form("chat_composer_form", clear_on_submit=True):
+                inp_col, send_col = st.columns([6.45, 0.85], vertical_alignment="center")
+                with inp_col:
+                    prompt_text = st.text_input(
+                        "Ask anything about your documents",
+                        placeholder="Ask anything about your documents... (Press Enter to send)",
+                        label_visibility="collapsed",
+                    )
+                with send_col:
+                    send_clicked = st.form_submit_button(
+                        "➤",
+                        type="primary",
+                        width="stretch",
+                        help="Send question",
+                    )
 
-        if att_clicked:
-            on_open_upload()
-        elif send_clicked:
+        if send_clicked:
             on_send_message(prompt_text)
 
 

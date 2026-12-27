@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from backend.api.schemas import (
     UploadResponse,
     UserProfile,
 )
+from backend.database.postgres import DatabaseConnectionError, close_postgres_pool
 from backend.generation.llm import LLMServiceError
 from backend.observability.logging_config import (
     get_logger,
@@ -56,9 +58,17 @@ from backend.services.rag_service import (
 
 _LOGGER = get_logger("rag_api")
 
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    yield
+    close_postgres_pool()
+
+
 app = FastAPI(
     title="Smart Document Q&A RAG API",
-    version="0.8.0",
+    version="0.9.0",
+    lifespan=_lifespan,
     description=(
         "Enterprise-oriented Retrieval-Augmented Generation API with user "
         "authentication, backend document ACL isolation, Hybrid RRF retrieval, "
@@ -143,6 +153,14 @@ async def not_found_handler(_, exc: FileNotFoundError) -> JSONResponse:
 
 @app.exception_handler(LLMServiceError)
 async def llm_error_handler(_, exc: LLMServiceError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": str(exc)},
+    )
+
+
+@app.exception_handler(DatabaseConnectionError)
+async def db_error_handler(_, exc: DatabaseConnectionError) -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={"detail": str(exc)},

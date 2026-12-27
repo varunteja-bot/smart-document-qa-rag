@@ -74,6 +74,20 @@ class RAGApiClient:
             raise APIClientError(_extract_error(resp))
         return resp.json()
 
+    def me(self) -> dict[str, Any]:
+        """Validate the active Bearer token and fetch the current user's profile."""
+        try:
+            resp = httpx.get(
+                f"{self.base_url}/auth/me",
+                headers=self._headers(),
+                timeout=self.timeout,
+            )
+        except httpx.HTTPError as exc:
+            raise APIClientError(f"Session check failed: {exc}") from exc
+        if resp.status_code >= 400:
+            raise APIClientError(_extract_error(resp))
+        return resp.json()
+
     def list_documents(
         self,
         limit: int = 20,
